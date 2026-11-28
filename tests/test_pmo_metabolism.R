@@ -21,39 +21,57 @@ check <- function(label, ok) {
 }
 cat("==== PMO metabolism suite ====\n\n")
 
-# A 6-mer PMO (uniform morpholino sugar, phosphorodiamidate linkage).
-pmo <- parse_input("AMo-pdCMo-pdGMo-pdTMo-pdAMo-pdCMo")
+# A 10-mer PMO (uniform morpholino sugar, phosphorodiamidate linkage).
+pmo <- parse_input("AMo-pdCMo-pdGMo-pdTMo-pdAMo-pdCMo-pdGMo-pdTMo-pdAMo-pdCMo")
 dna <- parse_input("Ad-sCd-sGd-sTd-sAd-sCd")  # a PS DNA oligo, for contrast
 
 check("is_pmo() detects a uniform morpholino backbone", is_pmo(pmo))
 check("is_pmo() is FALSE for a DNA/PS oligo", !is_pmo(dna))
 
-mp <- generate_metabolites(pmo, list(oligo_name = "PMO", max_3p = 3, max_5p = 3, endo = FALSE))
+# A PMO is nuclease-resistant: the exonuclease ladder must be forced off even
+# when the caller asks for truncations. Its only chain-shortened species are
+# the acid/lysosomal hydrolysis (endonuclease) internal fragments.
+mp <- generate_metabolites(pmo, list(oligo_name = "PMO", max_3p = 3, max_5p = 3,
+                                     endo = TRUE, endo_sites = "all", min_frag_len = 3))
 md <- generate_metabolites(dna, list(oligo_name = "DNA", max_3p = 3, max_5p = 3, endo = FALSE))
 
-mech <- vapply(mp, function(m) m$mechanism %||% "", "")
+mech  <- vapply(mp, function(m) m$mechanism %||% "", "")
 kinds <- vapply(mp, function(m) m$kind, "")
+check("PMO forces the exonuclease ladder off even when truncations are requested",
+      !any(kinds %in% c("exo_3p", "exo_5p")))
+check("PMO still generates acid/lysosomal (endonuclease) internal fragments",
+      any(grepl("^endo", kinds)))
 check("PMO parent carries mechanism = 'parent'", mech[kinds == "parent"] == "parent")
 check("PMO chain fragments carry mechanism = 'acid_hydrolysis'",
-      all(mech[kinds %in% c("exo_3p", "exo_5p")] == "acid_hydrolysis"))
-check("PMO fragment descriptions are reworded off 'exonuclease'",
-      !any(grepl("exonuclease", vapply(mp, function(m) m$modification %||% "", ""))))
+      all(mech[grepl("^endo", kinds)] == "acid_hydrolysis"))
+check("PMO fragment descriptions are reworded off 'exo/endonuclease'",
+      !any(grepl("exonuclease|endonuclease", vapply(mp, function(m) m$modification %||% "", ""))))
+
+# The escape hatch restores the exo series for method development.
+mp_exo <- generate_metabolites(pmo, list(oligo_name = "PMO", max_3p = 3, max_5p = 3,
+                                         endo = FALSE, pmo_allow_exo = TRUE))
+check("PMO escape hatch (pmo_allow_exo) restores the exonuclease ladder",
+      any(vapply(mp_exo, function(m) m$kind, "") %in% c("exo_3p", "exo_5p")))
+
+# A DNA oligo is unaffected: it keeps its nuclease exo ladder and mechanism.
+check("a DNA oligo keeps its exonuclease ladder",
+      any(vapply(md, function(m) m$kind, "") %in% c("exo_3p", "exo_5p")))
 check("a DNA oligo keeps mechanism = 'nuclease'",
       all(vapply(md, function(m) m$mechanism %||% "", "")[
         vapply(md, function(m) m$kind, "") %in% c("exo_3p","exo_5p")] == "nuclease"))
 
 # Weights: a PMO has NO 3'>5' nuclease preference -- same-depth 3' and 5'
-# fragments get equal weight; a DNA oligo keeps 3' > 5'.
+# acid-hydrolysis fragments get equal weight.
 w_of <- function(mets, kind, k) {
   for (m in mets) if (identical(m$kind, kind) && !is.na(m$site) && m$site == k) return(m$rel_weight)
   NA_real_
 }
-check("PMO: 3' and 5' fragments of the same depth get EQUAL weight (no nuclease bias)",
-      isTRUE(all.equal(w_of(mp, "exo_3p", 2), w_of(mp, "exo_5p", 2))))
+check("PMO: 5' and 3' acid-hydrolysis fragments at the same site get EQUAL weight",
+      isTRUE(all.equal(w_of(mp, "endo_5frag", 5), w_of(mp, "endo_3frag", 5))))
 check("PMO: parent weight is 1 and dominates the fragments",
-      w_of_parent <- {
+      {
         pw <- vapply(mp, function(m) if (identical(m$kind,"parent")) m$rel_weight else NA_real_, 0)
-        fw <- vapply(mp, function(m) if (m$kind %in% c("exo_3p","exo_5p")) m$rel_weight else NA_real_, 0)
+        fw <- vapply(mp, function(m) if (grepl("^endo", m$kind)) m$rel_weight else NA_real_, 0)
         max(pw, na.rm = TRUE) == 1 && max(fw, na.rm = TRUE) < 0.2
       })
 check("DNA: 3' exo is weighted above 5' exo of the same depth (nuclease prior intact)",
@@ -62,6 +80,23 @@ check("DNA: 3' exo is weighted above 5' exo of the same depth (nuclease prior in
 # No sulfur in a PMO -> no PS->PO oxidation series possible.
 check("PMO metabolites carry zero phosphorothioate bonds (PS->PO auto-off)",
       all(vapply(mp, function(m) m$n_ps %||% 0, 0) == 0))
+
+# The phosphorus-bearing endo fragment caps as a phosphoramidate, NOT a
+# phosphate: the dimethylamino group is retained, so the capped fragment is
+# +107.0137 Da (C2H7NO2P - H) above its free-OH partner, which is +27.0474 Da
+# heavier than a wrong +79.9663 phosphate cap.
+endo_mass <- function(mets, kind, site) {
+  for (m in mets) if (identical(m$kind, kind) && !is.na(m$site) && m$site == site)
+    return(metabolite_mass_info(m, STANDARD_DICT)$mono_mass)
+  NA_real_
+}
+d_cap <- endo_mass(mp, "endo_3frag_p", 5) - endo_mass(mp, "endo_3frag", 5)
+check("PMO endo fragment cap is a phosphoramidate (+107.0137 Da, not +79.9663 phosphate)",
+      abs(d_cap - 107.0137) < 1e-3)
+check("no PMO fragment carries a plain phosphate/thiophosphate cap",
+      !any(grepl("phosphate", vapply(mp, function(m) m$modification %||% "", ""))))
+check("PMO phosphoramidate cap is labelled as such",
+      any(grepl("phosphoramidate", vapply(mp, function(m) m$modification %||% "", ""))))
 
 # Phosphorodiamidate -> phosphoramidate charge-conversion mass variant.
 parent <- mp[[which(kinds == "parent")]]

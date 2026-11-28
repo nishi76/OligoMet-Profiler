@@ -688,6 +688,7 @@ ui <- fluidPage(
               column(6, numericInput("max_5p", "Max 5' trunc.",
                                      value = DEFAULT_PIPELINE_PARAMS$max_5p, min = 0, max = 50))
             ),
+            uiOutput("pmo_trunc_note"),
             checkboxInput("endo", "Include endonuclease fragments",
                           value = DEFAULT_PIPELINE_PARAMS$endo),
             radioButtons("endo_sites", "Endo cleavage sites",
@@ -2778,6 +2779,26 @@ server <- function(input, output, session) {
                  file)
     }
   )
+
+  # A morpholino (PMO) backbone is nuclease-resistant, so the pipeline forces
+  # both exonuclease depths to 0 for it regardless of the Max 3'/5' trunc.
+  # fields (see generate_metabolites()). Surface that so the inert fields are
+  # not mistaken for a setting the user still has to zero by hand.
+  output$pmo_trunc_note <- renderUI({
+    spec <- man_spec()
+    if (is.null(spec)) spec <- tryCatch(parse_input(trimws(input$seq %||% "")),
+                                        error = function(e) NULL)
+    if (is.null(spec) || !isTRUE(tryCatch(is_pmo(spec), error = function(e) FALSE)))
+      return(NULL)
+    tags$p(class = "help-note",
+           style = "font-size:10.5px;color:var(--muted);margin:-4px 0 6px;",
+           tags$strong("Morpholino (PMO) detected."),
+           " Exonuclease truncation is off for this chemistry, so the two ",
+           "fields above are ignored and no shortmer ladder is generated. ",
+           "Chain-shortened species come only from acid/lysosomal ",
+           "phosphorodiamidate hydrolysis (the endonuclease fragments), ",
+           "which cap as a phosphoramidate, not a phosphate.")
+  })
 
   # Load a selected example sequence into the input box. Terminal
   # conjugates travel with the example (triplet notation can't express

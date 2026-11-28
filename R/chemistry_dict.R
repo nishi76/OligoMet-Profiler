@@ -400,6 +400,16 @@ CONJUGATE_FORMULAS <- list(
   `5'-phosphate`= list(formula = c(H=2,P=1,O=3),            name = "5'-phosphate cap",      attach = "replace_H"),
   `3'-phosphate`= list(formula = c(H=2,P=1,O=3),            name = "3'-phosphate cap",      attach = "replace_H"),
   `3'-cyclophos`= list(formula = c(H=1,P=1,O=3),            name = "3'-cyclic phosphate",   attach = "replace_OH"),
+  # Phosphorodiamidate (PMO)-derived terminal phosphoramidate. Hydrolysis of
+  # a phosphorodiamidate bond leaves the phosphorus on one product as
+  # -P(=O)(OH)(N(CH3)2): the dimethylamino group is retained and one P-N bond
+  # has gained an -OH from water. That is NOT a phosphate monoester, so a PMO
+  # chain-cleavage fragment that keeps the phosphorus caps as this group, not
+  # as 5'-/3'-phosphate. Net addition (replace_H) is +107.0137 Da, which is
+  # +27.0474 Da above the -phosphate cap (the inverse of the pd->phosphate
+  # charge-conversion shift in mass_isotope.R). Used only in PMO mode.
+  `5'-phosphoramidate`= list(formula = c(C=2,H=7,N=1,O=2,P=1), name = "5'-phosphorodiamidate-derived phosphoramidate cap (PMO)", attach = "replace_H", verify = TRUE),
+  `3'-phosphoramidate`= list(formula = c(C=2,H=7,N=1,O=2,P=1), name = "3'-phosphorodiamidate-derived phosphoramidate cap (PMO)", attach = "replace_H", verify = TRUE),
   GalNAc        = list(formula = c(C=8,H=15,N=1,O=6),        name = "N-acetylgalactosamine (mono)", attach = "replace_H"),
   GalNAc3       = list(formula = c(C=31,H=51,N=3,O=23),      name = "trivalent GalNAc cluster",     attach = "replace_H", verify = TRUE),
   cholesterol   = list(formula = c(C=27,H=46,O=1),           name = "cholesterol",                  attach = "replace_H"),
