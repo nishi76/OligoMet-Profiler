@@ -2793,11 +2793,13 @@ server <- function(input, output, session) {
     tags$p(class = "help-note",
            style = "font-size:10.5px;color:var(--muted);margin:-4px 0 6px;",
            tags$strong("Morpholino (PMO) detected."),
-           " Exonuclease truncation is off for this chemistry, so the two ",
-           "fields above are ignored and no shortmer ladder is generated. ",
-           "Chain-shortened species come only from acid/lysosomal ",
-           "phosphorodiamidate hydrolysis (the endonuclease fragments), ",
-           "which cap as a phosphoramidate, not a phosphate.")
+           " Exonuclease truncation is off for this chemistry (the two fields ",
+           "above are ignored). The default leads with the documented ",
+           "acid/lysosomal routes: depurination (loss of A/G) and ",
+           "phosphorodiamidate hydrolysis, both switched on under ",
+           "Modifications. The internal-hydrolysis fragment ladder is left ",
+           "off as the wider net; tick \"Include endonuclease fragments\" to ",
+           "add it (those fragments cap as a phosphoramidate, not a phosphate).")
   })
 
   # Load a selected example sequence into the input box. Terminal
@@ -2814,6 +2816,26 @@ server <- function(input, output, session) {
       updateSelectInput(session, "conj3", selected = ex$conj3 %||% "none")
     }
   })
+
+  # PMO-led defaults. A morpholino's documented degradation is acid/lysosomal
+  # depurination (loss of A/G) plus phosphorodiamidate hydrolysis, not a
+  # nuclease cleavage ladder. When the sequence becomes a PMO, lead with those
+  # two mass-variant searches and turn the internal-fragment ladder off (it
+  # stays one tick away as the wider net). Fires only on the transition into
+  # PMO chemistry, so a user who then re-enables the ladder or edits the mod
+  # set is not overridden; session restore pre-seeds .pmo_was (below) so a
+  # restored PMO run keeps its saved choices.
+  .pmo_was <- reactiveVal(FALSE)
+  observeEvent(input$seq, {
+    sp <- tryCatch(parse_input(trimws(input$seq %||% "")), error = function(e) NULL)
+    is_p <- !is.null(sp) && isTRUE(tryCatch(is_pmo(sp), error = function(e) FALSE))
+    if (is_p && !isTRUE(.pmo_was())) {
+      updateCheckboxGroupInput(session, "mods",
+        selected = union(input$mods %||% character(0), c("depurination", "pd_hydrolysis")))
+      updateCheckboxInput(session, "endo", value = FALSE)
+    }
+    .pmo_was(is_p)
+  }, ignoreInit = TRUE)
 
   # Folder picker for "Save to folder", via shinyFiles. Deliberately not
   # using tcltk::tk_choose.dir()/utils::choose.dir() here: those open a
@@ -2937,6 +2959,12 @@ server <- function(input, output, session) {
       if (!is.null(cc) && all(need_cols %in% names(cc)))
         custom_chem_data(cc[, need_cols])
     }
+    # Pre-seed the PMO-defaults edge detector so restoring a PMO session does
+    # not stomp the saved endo/mods choices (see the input$seq observer).
+    restored_seq <- parsed$inputs$seq
+    .pmo_was(!is.null(restored_seq) && length(restored_seq) > 0 &&
+             isTRUE(tryCatch(is_pmo(parse_input(trimws(restored_seq[[1]]))),
+                             error = function(e) FALSE)))
     # A restored session only has form parameters (see the module header
     # comment above) -- any library from a PRIOR run in this same session is
     # now stale relative to the just-restored parameters, so the Phase 2
