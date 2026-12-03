@@ -24,12 +24,12 @@ long <- file.path(dir, "data_matrix_long.csv")
 info <- file.path(dir, "sample_info.csv")
 check("bundled example files exist", file.exists(long) && file.exists(info))
 
-raw <- readLines(long, warn = FALSE)
-check("no supplied analyte name leaks into the example (zz001/ION582)",
-      !any(grepl("zz001|ion582|zzz001", raw, ignore.case = TRUE)))
-
 res <- read_data_matrix(long, format = "long")
 check("imports as a long matrix", identical(res$format, "long"))
+# The bundled example must carry only the generic placeholder analyte name,
+# never a real supplied analyte identifier (a leak regression guard).
+check("example carries only the generic placeholder analyte name",
+      all(grepl("^example_gapmer", unique(res$matches$met_name))))
 check("27 metabolites x 18 samples (3 arms x 6 timepoints)",
       length(unique(res$matches$met_id)) == 27 && length(res$samples) == 18)
 check("embedded sample metadata carries group and timepoint",
