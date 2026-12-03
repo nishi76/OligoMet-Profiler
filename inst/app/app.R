@@ -151,6 +151,13 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
   list("Generic morpholino (PMO)" = list(
     seq = "GMo-pdCMo-pdTMo-pdAMo-pdTMo-pdTMo-pdCMo-pdTMo-pdGMo-pdTMo-pdCMo-pdAMo-pdAMo-pdGMo-pdTMo-pdGMo-pdCMo-pdCMo-pdTMo-pdAMo",
     conj5 = "none", conj3 = "none")),
+  # The same PMO carrying realistic terminal groups: the 5' triazine tail (its
+  # 6-aminohexyl amine is the conjugation handle) and a 3' N-acetyl cap.
+  # Together they add +497.54 Da over the bare chain, so this shows how the
+  # terminal chemistry accounts for the mass a sequence string alone omits.
+  list("Morpholino (PMO) with 5' triazine tail + 3'-acetyl" = list(
+    seq = "GMo-pdCMo-pdTMo-pdAMo-pdTMo-pdTMo-pdCMo-pdTMo-pdGMo-pdTMo-pdCMo-pdAMo-pdAMo-pdGMo-pdTMo-pdGMo-pdCMo-pdCMo-pdTMo-pdAMo",
+    conj5 = "5'-triazine-C6amine", conj3 = "3'-acetyl")),
   setNames(
     lapply(REFERENCE_OLIGOS, function(r)
       list(seq = r$triplet, conj5 = r$conj5, conj3 = r$conj3)),
