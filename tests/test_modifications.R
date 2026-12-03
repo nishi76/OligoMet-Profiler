@@ -214,19 +214,36 @@ morphT <- add_formulas(add_formulas(BASE_FORMULAS$T$formula, SUGAR_FORMULAS$Mo$f
                        scale_formula(.H2O, -1))
 cat(sprintf("  morpholino-T nucleoside: %-14s (expect C10H15N3O4)\n", format_formula(morphT)))
 if (!identical(format_formula(morphT), "C10H15N3O4")) fail <- fail + 1L
-# Eteplirsen (A10 C7 G6 T7, 30-mer) as a plain PMO (Mo sugar + pd linkage,
+# A published 30-mer PMO (A10 C7 G6 T7) as a plain PMO (Mo sugar + pd linkage,
 # no terminal) must assemble to the expected uncharged backbone, and differ
 # from the published molecular formula (C364H569N177O122P30) by an integer,
 # non-negative terminal group -- the structural check that the morpholino and
 # phosphorodiamidate residue formulas are correct.
 et <- strsplit("CTCCAACATCAAGGAAGATGGCATTTCTAG", "")[[1]]
 f_et <- assemble_oligo_formula(et, rep("Mo", length(et)), rep("pd", length(et)), dict = .dict)
-cat(sprintf("  eteplirsen plain PMO:    %-18s (expect C351H543N174O116P29)\n", format_formula(f_et)))
+cat(sprintf("  published 30-mer PMO:    %-18s (expect C351H543N174O116P29)\n", format_formula(f_et)))
 if (!identical(format_formula(f_et), "C351H543N174O116P29")) fail <- fail + 1L
 term <- parse_formula("C364H569N177O122P30") - f_et
 cat(sprintf("  terminal remainder:     %-18s (bounded integer >= 0 -> core validated)\n",
             format_formula(term)))
 if (any(term < 0) || any(term != round(term))) fail <- fail + 1L
+
+# Triazine-tail terminal groups: 5' triazine tail + 3' N-acetyl. A
+# representative 22-mer (CAATGCCATCCTGGAGTTCCTG with the triazine tail and a
+# 3'-acetyl) is published as C275H434N130O93P22, exact mass 7726.75,
+# MW 7730.74. Assembling it with these two conjugates must reproduce the
+# formula exactly and the masses to 0.01 Da -- the end-to-end check that both
+# terminal-group formulas are right.
+vd <- strsplit("CAATGCCATCCTGGAGTTCCTG", "")[[1]]
+f_vd <- assemble_oligo_formula(vd, rep("Mo", length(vd)), rep("pd", length(vd)),
+                               conj5 = "5'-triazine-C6amine", conj3 = "3'-acetyl",
+                               dict = .dict)
+cat(sprintf("  triazine-tail PMO:       %-18s (expect C275H434N130O93P22)\n", format_formula(f_vd)))
+if (!identical(format_formula(f_vd), "C275H434N130O93P22")) fail <- fail + 1L
+cat(sprintf("  mono %.2f (expect 7726.75), avg %.2f (expect 7730.74)\n",
+            formula_mass(f_vd, mono = TRUE), formula_mass(f_vd, mono = FALSE)))
+if (abs(formula_mass(f_vd, mono = TRUE)  - 7726.75) > 0.02) fail <- fail + 1L
+if (abs(formula_mass(f_vd, mono = FALSE) - 7730.74) > 0.02) fail <- fail + 1L
 
 if (fail > 0) stop(fail, " modification check(s) failed")
 cat("\n==== All modification tests passed ====\n")

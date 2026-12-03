@@ -304,7 +304,7 @@ SUGAR_FORMULAS <- list(
   # - H2O convention (anomeric OH at the base carbon) that is C5H11NO3, i.e.
   # 2'-deoxyribose with the 3'-OH region replaced by the ring NH (-O +NH).
   # Pair with the 'pd' phosphorodiamidate linkage. Validated against
-  # eteplirsen (see LINKAGE_FORMULAS$pd). Terminal groups and any conjugation
+  # a published 30-mer PMO (see LINKAGE_FORMULAS$pd). Terminal groups and any conjugation
   # handle are candidate-specific; add them via the conjugate/terminal
   # mechanism to match an exact measured mass.
   Mo = list(formula = c(C=5,H=11,N=1,O=3),        name = "morpholino (PMO subunit)", verify = TRUE)
@@ -380,8 +380,9 @@ LINKAGE_FORMULAS <- list(
   # carrying a dimethylamino group on phosphorus. As a bridge residue in the
   # same assembly convention (linkage - H2O per bond) that is C2H6NO2P. Used
   # only with the morpholino sugar 'Mo'. Validated: a morpholino 'Mo' sugar
-  # (C5H11NO3) plus this linkage reconstructs eteplirsen's molecular formula
-  # (C364H569N177O122P30) exactly, leaving an integer terminal remainder.
+  # (C5H11NO3) plus this linkage reconstructs a published 30-mer PMO's
+  # molecular formula (C364H569N177O122P30) exactly, leaving an integer
+  # terminal remainder.
   pd = list(formula = c(C=2,H=6,N=1,O=2,P=1),
             name = "phosphorodiamidate (PMO linkage)", verify = TRUE)
 )
@@ -410,6 +411,26 @@ CONJUGATE_FORMULAS <- list(
   # charge-conversion shift in mass_isotope.R). Used only in PMO mode.
   `5'-phosphoramidate`= list(formula = c(C=2,H=7,N=1,O=2,P=1), name = "5'-phosphorodiamidate-derived phosphoramidate cap (PMO)", attach = "replace_H", verify = TRUE),
   `3'-phosphoramidate`= list(formula = c(C=2,H=7,N=1,O=2,P=1), name = "3'-phosphorodiamidate-derived phosphoramidate cap (PMO)", attach = "replace_H", verify = TRUE),
+
+  # Triazine-tail PMO terminal groups (a common morpholino terminal-group
+  # class). The 5' tail is a 1,3,5-triazine hub carrying (a) a piperazine that
+  # joins the triazine to the first subunit's 5'-phosphorodiamidate (so this
+  # group brings ONE extra P, the 5'-terminal P), (b) a 6-aminohexyloxy arm
+  # whose primary amine is the conjugation handle (where an
+  # antibody-oligonucleotide conjugation linker attaches in a conjugate), and
+  # (c) an N-methyl glycinamide (sarcosinamide) arm. As a replace_H group on
+  # the 5'-OH its net addition is +455.504 Da average. The 3' cap is an
+  # N-acetyl on the terminal morpholino ring nitrogen (+42.0106 Da). Together
+  # they add +497.54 Da, which reconstructs a representative PMO (22-mer
+  # CAATGCCATCCTGGAGTTCCTG(Ac) with this 5' tail -> C275H434N130O93P22,
+  # 7726.75 mono / 7730.74 avg) to 0.01 Da, and accounts for the ~497 Da
+  # terminal-group gap seen on sequence-only masses.
+  `5'-triazine-C6amine` = list(formula = c(C=18,H=35,N=9,O=3,P=1),
+                               name = "5' triazine tail (piperazine-phosphorodiamidate, 6-aminohexyl handle, N-methylglycinamide)",
+                               attach = "replace_H", verify = TRUE),
+  `3'-acetyl` = list(formula = c(C=2,H=3,O=1),
+                     name = "3' N-acetyl (terminal morpholino nitrogen)",
+                     attach = "replace_H", verify = TRUE),
   GalNAc        = list(formula = c(C=8,H=15,N=1,O=6),        name = "N-acetylgalactosamine (mono)", attach = "replace_H"),
   GalNAc3       = list(formula = c(C=31,H=51,N=3,O=23),      name = "trivalent GalNAc cluster",     attach = "replace_H", verify = TRUE),
   cholesterol   = list(formula = c(C=27,H=46,O=1),           name = "cholesterol",                  attach = "replace_H"),

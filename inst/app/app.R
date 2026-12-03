@@ -162,10 +162,12 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
 .fatty_acid_choices <- c("myristoyl", "palmitoyl", "stearoyl", "docosanoyl")
 .conj5_choices <- c("none", "5'-phosphate", "5'-thiophosphate", "biotin",
                     "cAG_cap", "cAU_cap", "ARCA_cap", "mCAP",
+                    "5'-triazine-C6amine",
                     "GalNAc", "GalNAc3",
                     "cholesterol", "C6", "C12", "TEG", "FAM", "Cy3",
                     .fatty_acid_choices)
 .conj3_choices <- c("none", "3'-phosphate", "3'-cyclophos", "3'-thiophosphate",
+                    "3'-acetyl",
                     "GalNAc", "GalNAc3", "GalNAc3_triantennary",
                     "cholesterol", "C6", "C12", "TEG", "FAM", "Cy3",
                     .fatty_acid_choices)
