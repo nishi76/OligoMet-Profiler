@@ -3971,11 +3971,12 @@ server <- function(input, output, session) {
       if (input$enable_ms && !is.null(input$ms_file)) {
         incProgress(0.10, detail = "Importing MS data")
         ms_results <- tryCatch({
-          # Vendor .raw (or other vendor formats) is converted to .mzML via
-          # msconvert first, if needed -- resolve_ms_input_file() passes
-          # .mzML/.mzXML/.csv/.txt straight through unchanged.
-          ms_path <- resolve_ms_input_file(input$ms_file$datapath)
-          if (grepl("\\.mzML$|\\.mzml$|\\.mzXML$|\\.mzxml$", ms_path, ignore.case = TRUE)) {
+          # A Thermo .raw is read natively via rawrr when that package is
+          # installed (allow_rawrr = TRUE); otherwise, and for other vendor
+          # formats, resolve_ms_input_file() converts to .mzML via msconvert.
+          # .mzML/.mzXML/.csv/.txt pass straight through unchanged.
+          ms_path <- resolve_ms_input_file(input$ms_file$datapath, allow_rawrr = TRUE)
+          if (grepl("\\.(mzML|mzXML|raw)$", ms_path, ignore.case = TRUE)) {
             ms_data <- read_ms_file(ms_path)
             if (isTRUE(ms_data$info$profile_mode)) {
               rv$status_text <- paste0(rv$status_text,

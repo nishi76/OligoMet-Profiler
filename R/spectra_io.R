@@ -31,13 +31,103 @@
     requireNamespace("mzR", quietly = TRUE)
 }
 
+## ---- Native Thermo .raw via rawrr -------------------------------------------
+# rawrr (Bioconductor) reads Thermo .raw directly through Thermo's official
+# RawFileReader .NET assemblies, so a user with it installed can skip the
+# msconvert -> mzML conversion step entirely. It is optional (Suggests): it
+# needs the .NET/mono runtime plus a one-time, licence-gated assembly download
+# (rawrr::installRawFileReaderDLLs()), so read_ms_file() only reaches for it
+# when the package is present and falls back to the msconvert bridge otherwise.
+.have_rawrr <- function() requireNamespace("rawrr", quietly = TRUE)
+
+# Peaks for one rawrrSpectrum: prefer the centroided stream when the file
+# carries it (FTMS label data), else the profile trace.
+.rawrr_peaks <- function(s) {
+  cm <- s[["centroid.mZ"]]; ci <- s[["centroid.intensity"]]
+  if (!is.null(cm) && length(cm) > 0 && length(cm) == length(ci))
+    return(list(mz = as.numeric(cm), intensity = as.numeric(ci)))
+  list(mz = as.numeric(s[["mZ"]]), intensity = as.numeric(s[["intensity"]]))
+}
+
+# Read a Thermo .raw into read_ms_file()'s standard shape. rawrr reports
+# retention time (StartTime) in minutes; the Spectra/mzR path reports seconds,
+# so multiply by 60 to keep both readers on the same unit downstream.
+.read_ms_file_rawrr <- function(file) {
+  idx <- rawrr::readIndex(file)
+  order_col <- if ("MSOrder" %in% names(idx)) idx$MSOrder else rep(NA_character_, nrow(idx))
+  ms1_scans <- idx$scan[order_col == "Ms"]
+  ms2_scans <- idx$scan[order_col == "Ms2"]
+  read_scans <- function(scans) {
+    if (length(scans) == 0) return(list())
+    s <- rawrr::readSpectrum(file, scan = scans)
+    if (inherits(s, "rawrrSpectrum")) list(s) else s
+  }
+  s1 <- read_scans(ms1_scans)
+  s2 <- read_scans(ms2_scans)
+
+  bind <- function(rows, cols) {
+    rows <- rows[!vapply(rows, is.null, logical(1))]
+    if (length(rows) == 0) {
+      empty <- stats::setNames(lapply(cols, function(.) numeric(0)), cols)
+      return(as.data.frame(empty, stringsAsFactors = FALSE))
+    }
+    do.call(rbind, rows)
+  }
+
+  ms1_df <- bind(lapply(s1, function(s) {
+    pk <- .rawrr_peaks(s); if (length(pk$mz) == 0) return(NULL)
+    data.frame(rt = as.numeric(s$StartTime) * 60, mz = pk$mz, intensity = pk$intensity,
+               stringsAsFactors = FALSE)
+  }), c("rt", "mz", "intensity"))
+
+  ms2_df <- bind(lapply(s2, function(s) {
+    pk <- .rawrr_peaks(s); if (length(pk$mz) == 0) return(NULL)
+    pz <- suppressWarnings(as.integer(s$charge)); if (length(pz) == 0) pz <- NA_integer_
+    pmz <- suppressWarnings(as.numeric(s$precursorMass)); if (length(pmz) == 0) pmz <- NA_real_
+    data.frame(rt = as.numeric(s$StartTime) * 60, precursor_mz = pmz, precursor_z = pz,
+               mz = pk$mz, intensity = pk$intensity, stringsAsFactors = FALSE)
+  }), c("rt", "precursor_mz", "precursor_z", "mz", "intensity"))
+
+  # Thermo scan filter marks profile ("+ p") vs centroid ("+ c"); mirror
+  # parse_mzml()/the Spectra path and decide from the first MS1 scan.
+  profile_mode <- NA
+  if (length(s1) > 0) {
+    st <- s1[[1]]$scanType; if (is.null(st)) st <- ""
+    profile_mode <- if (grepl("\\+\\s*p\\b", st)) TRUE else if (grepl("\\+\\s*c\\b", st)) FALSE else NA
+  }
+
+  list(ms1 = ms1_df, ms2 = ms2_df,
+       info = list(file = file, n_spectra = nrow(idx),
+                   n_ms1 = length(ms1_scans), n_ms2 = length(ms2_scans),
+                   instrument = "Thermo (rawrr)", profile_mode = profile_mode))
+}
+
 ## ---- Primary entry point ----------------------------------------------------
 # Drop-in replacement for parse_mzml()'s caller-facing contract: same return
 # shape -- list(ms1 = data.frame(rt, mz, intensity), ms2 = data.frame(rt,
 # precursor_mz, precursor_z, mz, intensity), info = list(file, n_spectra,
 # n_ms1, n_ms2, instrument, profile_mode)) -- so call sites need a one-line
 # swap (parse_mzml(path) -> read_ms_file(path)), not a rewrite.
+#
+# A Thermo .raw is read natively via rawrr when the package is installed; if
+# that fails (no .NET/assemblies) it falls back to the msconvert -> mzML
+# bridge, then on to the Spectra/mzR reader and finally the built-in parser.
 read_ms_file <- function(file, prefer_spectra = TRUE) {
+  if (identical(tolower(tools::file_ext(file)), "raw")) {
+    if (.have_rawrr()) {
+      res <- tryCatch(.read_ms_file_rawrr(file), error = function(e) e)
+      if (!inherits(res, "error")) return(res)
+      message("rawrr read of '", basename(file), "' failed (", conditionMessage(res),
+              "); falling back to msconvert -> mzML.")
+    }
+    conv <- convert_vendor_raw(file, output_dir = tempdir(), centroid = TRUE)
+    if (is.na(conv)) {
+      stop("Reading '", basename(file), "' needs either the rawrr package with the ",
+           "Thermo RawFileReader assemblies installed (rawrr::installRawFileReaderDLLs()), ",
+           "or ProteoWizard msconvert on PATH.")
+    }
+    file <- conv
+  }
   if (prefer_spectra && .have_spectra()) {
     result <- tryCatch(.read_ms_file_spectra(file), error = function(e) e)
     if (!inherits(result, "error")) return(result)
@@ -131,9 +221,14 @@ read_ms_file <- function(file, prefer_spectra = TRUE) {
 # .d (Agilent/Bruker) is a directory, not a single file, so it cannot arrive
 # via a Shiny fileInput at all -- only reachable through the local-folder
 # batch_dir path, where it's still routed through this same function.
-resolve_ms_input_file <- function(path, output_dir = tempdir()) {
+resolve_ms_input_file <- function(path, output_dir = tempdir(), allow_rawrr = FALSE) {
   ext <- tolower(tools::file_ext(path))
   if (ext %in% c("mzml", "mzxml")) return(path)
+  # A Thermo .raw is handed straight to read_ms_file() (which reads it with
+  # rawrr) when the native reader is available, skipping the msconvert step.
+  # The Python batch pipeline cannot read .raw, so its caller leaves
+  # allow_rawrr = FALSE and the file is still converted to mzML below.
+  if (ext == "raw" && isTRUE(allow_rawrr) && .have_rawrr()) return(path)
   if (ext %in% c("raw", "wiff", "baf", "yep", "d")) {
     converted <- convert_vendor_raw(path, output_dir = output_dir, centroid = TRUE)
     if (is.na(converted)) {

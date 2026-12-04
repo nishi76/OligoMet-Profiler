@@ -63,6 +63,7 @@ Suggests:
     testthat (>= 3.0.0),
     Spectra,
     mzR,
+    rawrr,
     officer,
     flextable,
     rsvg,
