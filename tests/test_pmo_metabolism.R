@@ -117,4 +117,29 @@ check("pd_hydrolysis does NOT fire on a non-PMO oligo",
 check("depurination still fires on the DNA oligo (purine present)",
       any(vapply(v_d, function(v) v$mod, "") == "depurination"))
 
+# Terminal-group loss: a capped PMO (5' triazine tail + 3' acetyl) must yield
+# the de-capped species -- loss of the 5' group (-455.2522), the 3' group
+# (-42.0106), and both (-497.2628) -- each a full-length conj_catab metabolite.
+pmo_cap <- parse_input("AMo-pdCMo-pdGMo-pdTMo-pdAMo-pdCMo-pdGMo-pdTMo-pdAMo-pdCMo")
+pmo_cap$conj5 <- "5'-triazine-C6amine"; pmo_cap$conj3 <- "3'-acetyl"
+mc <- generate_metabolites(pmo_cap, list(oligo_name = "PMO", endo = FALSE))
+par_cap <- mc[[which(vapply(mc, function(m) m$kind, "") == "parent")]]
+p_mono <- metabolite_mass_info(par_cap, STANDARD_DICT)$mono_mass
+loss_mono <- function(mets, conj5, conj3) {
+  for (m in mets) if (identical(m$kind, "conj_catab") &&
+      identical(m$conj5, conj5) && identical(m$conj3, conj3))
+    return(metabolite_mass_info(m, STANDARD_DICT)$mono_mass)
+  NA_real_
+}
+check("capped PMO generates three terminal-loss species (conj_catab)",
+      sum(vapply(mc, function(m) identical(m$kind, "conj_catab"), logical(1))) == 3)
+check("loss of the 5' triazine tail is -455.2522 Da",
+      abs((p_mono - loss_mono(mc, "none", "3'-acetyl")) - 455.2522) < 1e-2)
+check("loss of the 3' acetyl is -42.0106 Da",
+      abs((p_mono - loss_mono(mc, "5'-triazine-C6amine", "none")) - 42.0106) < 1e-2)
+check("loss of both terminal groups is -497.2628 Da",
+      abs((p_mono - loss_mono(mc, "none", "none")) - 497.2628) < 1e-2)
+check("an uncapped PMO generates no terminal-loss species",
+      !any(vapply(mp, function(m) identical(m$kind, "conj_catab"), logical(1))))
+
 cat("\nAll PMO-metabolism checks passed.\n")

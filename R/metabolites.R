@@ -412,6 +412,57 @@ generate_conjugate_catabolites <- function(spec, oligo_name = "OLIGO",
   out
 }
 
+## ---- Terminal-group loss (PMO caps) ----------------------------------------
+#' Generate terminal-group loss metabolites
+#'
+#' For a strand carrying a 5' and/or 3' terminal group, builds the
+#' chain-length-preserving species produced by hydrolytic loss of each cap:
+#' loss of the 5' group, loss of the 3' group, and loss of both when both are
+#' present. Each is a full-length oligo with the lost terminus set to `"none"`,
+#' so its mass is the parent minus that cap and it flows through the mass,
+#' map, and fragment tooling unchanged. For a PMO this is the dominant
+#' chain-intact biotransformation: a nuclease-resistant morpholino is cleared
+#' largely whole, but its terminal groups (e.g. a 3'-acetyl, or a 5' triazine
+#' tail with its conjugation handle) are labile, so the de-capped species are
+#' expected metabolites and acid/lysosomal backbone cleavage is the wider net.
+#'
+#' @param spec An `oligo_spec` list (see [parse_input()]).
+#' @param oligo_name Prefix for metabolite names.
+#' @param dict A chemistry dictionary (see [build_dictionary()]).
+#' @return A list of metabolite objects (`kind = "conj_catab"`): one per
+#'   capped terminus plus a both-termini species; empty when neither terminus
+#'   carries a group.
+#' @seealso [generate_metabolites()], [generate_conjugate_catabolites()]
+#' @export
+generate_terminal_loss_metabolites <- function(spec, oligo_name = "OLIGO",
+                                                dict = STANDARD_DICT) {
+  c5 <- spec$conj5 %||% "none"
+  c3 <- spec$conj3 %||% "none"
+  has5 <- !identical(c5, "none")
+  has3 <- !identical(c3, "none")
+  nm <- function(code) dict[[code]]$name %||% code
+  out <- list()
+  if (has5) {
+    sp <- spec; sp$conj5 <- "none"
+    out[[length(out) + 1L]] <- .make_met(
+      NA, sprintf("%s -5' group", oligo_name), "conj_catab",
+      sprintf("loss of 5' terminal group (%s)", nm(c5)), 1, sp, dict = dict)
+  }
+  if (has3) {
+    sp <- spec; sp$conj3 <- "none"
+    out[[length(out) + 1L]] <- .make_met(
+      NA, sprintf("%s -3' group", oligo_name), "conj_catab",
+      sprintf("loss of 3' terminal group (%s)", nm(c3)), 1, sp, dict = dict)
+  }
+  if (has5 && has3) {
+    sp <- spec; sp$conj5 <- "none"; sp$conj3 <- "none"
+    out[[length(out) + 1L]] <- .make_met(
+      NA, sprintf("%s -5'/-3' groups", oligo_name), "conj_catab",
+      sprintf("loss of both terminal groups (%s + %s)", nm(c5), nm(c3)), 2, sp, dict = dict)
+  }
+  out
+}
+
 ## ---- Main generator --------------------------------------------------------
 #' Generate the theoretical metabolite library for an oligonucleotide
 #'
@@ -442,10 +493,12 @@ generate_conjugate_catabolites <- function(spec, oligo_name = "OLIGO",
 #'     \item{min_frag_len}{Minimum fragment length to keep (default 3).}
 #'     \item{dedupe}{Collapse structurally identical species across
 #'       routes? (default `TRUE`; see [dedupe_metabolites()])}
-#'     \item{conj_catab}{Include the GalNAc conjugate-catabolism ladder
-#'       (stepwise sugar loss + linker cleavage) when a GalNAc conjugate
-#'       is present? (default `TRUE`; see
-#'       [generate_conjugate_catabolites()])}
+#'     \item{conj_catab}{Include conjugate/terminal-group catabolism when a
+#'       terminal group is present? (default `TRUE`): the GalNAc
+#'       catabolism ladder (stepwise sugar loss + linker cleavage; see
+#'       [generate_conjugate_catabolites()]) for a GalNAc strand, and the
+#'       terminal-group loss species (loss of the 5' group, the 3' group, or
+#'       both; see [generate_terminal_loss_metabolites()]) for a PMO.}
 #'   }
 #' @param dict A chemistry dictionary (see [build_dictionary()]).
 #' @return A list of metabolite objects, each with `id` (`"M01"`,
@@ -500,6 +553,13 @@ generate_metabolites <- function(spec, opts = list(), dict = STANDARD_DICT) {
   # on by default whenever a GalNAc conjugate is present.
   if (conj_catab && is_galnac_conjugated(spec)) {
     for (m in generate_conjugate_catabolites(spec, oligo_name, dict)) add(m)
+  }
+
+  # Terminal-group loss. A PMO is cleared largely intact, so hydrolytic loss of
+  # its labile terminal groups (a 3'-acetyl, a 5' triazine tail, or both) is
+  # the dominant chain-intact biotransformation. On the same conj_catab toggle.
+  if (conj_catab && pmo_mode) {
+    for (m in generate_terminal_loss_metabolites(spec, oligo_name, dict)) add(m)
   }
 
   # 3' exonuclease series
