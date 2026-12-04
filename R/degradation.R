@@ -482,6 +482,12 @@ degradation_vs_reference <- function(per_sample, reference_timepoint = NULL) {
     agg$reference_timepoint <- ref_t
     agg$pct_parent_remaining <- if (is.finite(ref_parent) && ref_parent > 0)
       round(100 * agg$mean_parent_signal / ref_parent, 2) else NA_real_
+    # Replicate spread on the percentage: the per-timepoint SD scales with the
+    # same fixed reference-parent denominator, so SD% = 100*SD/ref and SEM% =
+    # SD%/sqrt(n). NA where a timepoint has a single replicate (no error bar).
+    agg$sd_pct_parent_remaining <- if (is.finite(ref_parent) && ref_parent > 0)
+      round(100 * agg$sd_parent_signal / ref_parent, 2) else NA_real_
+    agg$sem_pct_parent_remaining <- round(agg$sd_pct_parent_remaining / sqrt(agg$n), 2)
     agg$pct_parent_loss <- round(100 - agg$pct_parent_remaining, 2)
     agg$delta_pct_degradation <- round(agg$mean_pct_degradation - ref_degr, 2)
     prev <- c(NA_real_, utils::head(agg$mean_parent_signal, -1))
@@ -512,13 +518,17 @@ plot_degradation_vs_reference <- function(deg_ref) {
   ggplot2::ggplot(d, ggplot2::aes(x = .data$timepoint, y = .data$pct_parent_remaining,
                                   color = .data$group, group = .data$group)) +
     ggplot2::geom_hline(yintercept = 100, linetype = "dotted", color = "#B7B2A7") +
+    ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$pct_parent_remaining - .data$sem_pct_parent_remaining,
+                                        ymax = .data$pct_parent_remaining + .data$sem_pct_parent_remaining),
+                           width = 0, linewidth = 0.6, na.rm = TRUE) +
     ggplot2::geom_line(linewidth = 0.8) +
     ggplot2::geom_point(size = 2.5) +
     ggplot2::scale_color_manual(values = okabe_ito(n_grp), name = NULL) +
     ggplot2::labs(x = "Timepoint", y = "% parent remaining",
                   title = "Parent remaining relative to reference timepoint",
                   subtitle = paste0("Reference timepoint: ",
-                                    paste(unique(d$reference_timepoint), collapse = ", "))) +
+                                    paste(unique(d$reference_timepoint), collapse = ", ")),
+                  caption = "Points: mean across replicates; error bars: ± SEM") +
     theme_oligomet()
 }
 
@@ -562,6 +572,7 @@ plot_degradation_vs_reference <- function(deg_ref) {
 #'   drift.
 #' @return A long data.frame: `group`, `met_id`, `met_name`, `kind`,
 #'   `timepoint`, `n`, `mean_signal`, `sd_signal`, `pct_of_initial_parent`,
+#'   `sd_pct_of_initial_parent`, `sem_pct_of_initial_parent`,
 #'   `reference_timepoint`, `is_predose`. Empty when there is no numeric
 #'   timepoint or no parent signal to anchor to.
 #' @seealso [degradation_vs_reference()], [plot_parent_relative_timecourse()]
@@ -615,6 +626,10 @@ parent_relative_timecourse <- function(ms1_matches, sample_meta,
                       n = ag$signal[, "n"], mean_signal = ag$signal[, "mean"],
                       sd_signal = ag$signal[, "sd"], stringsAsFactors = FALSE)
     out$pct_of_initial_parent <- round(100 * out$mean_signal / ref_parent, 3)
+    # Replicate spread on the same fixed reference-parent denominator; NA for a
+    # single-replicate timepoint (no error bar drawn).
+    out$sd_pct_of_initial_parent <- round(100 * out$sd_signal / ref_parent, 3)
+    out$sem_pct_of_initial_parent <- round(out$sd_pct_of_initial_parent / sqrt(out$n), 3)
     out$reference_timepoint <- ref_t
     out$is_predose <- out$timepoint %in% predose_tps
     out[order(out$met_id, out$timepoint), , drop = FALSE]
@@ -656,6 +671,9 @@ plot_parent_relative_timecourse <- function(pr, max_species = 8) {
                                   colour = .data$label, group = .data$met_id)) +
     ggplot2::geom_vline(xintercept = ref, linetype = "dotted", colour = "#B7B2A7") +
     ggplot2::geom_hline(yintercept = 100, linetype = "dashed", colour = "#B7B2A7") +
+    ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$pct_of_initial_parent - .data$sem_pct_of_initial_parent,
+                                        ymax = .data$pct_of_initial_parent + .data$sem_pct_of_initial_parent),
+                           width = 0, linewidth = 0.5, na.rm = TRUE) +
     ggplot2::geom_line(linewidth = 0.8) +
     ggplot2::geom_point(size = 2) +
     ggplot2::scale_colour_manual(values = pal, name = NULL) +
@@ -663,6 +681,7 @@ plot_parent_relative_timecourse <- function(pr, max_species = 8) {
     ggplot2::labs(x = "Timepoint", y = "% of initial parent",
                   title = "Parent-relative degradation time course",
                   subtitle = sprintf("Every species vs. parent at reference timepoint %s",
-                                     paste(unique(ref), collapse = ", "))) +
+                                     paste(unique(ref), collapse = ", ")),
+                  caption = "Points: mean across replicates; error bars: ± SEM") +
     theme_oligomet()
 }
