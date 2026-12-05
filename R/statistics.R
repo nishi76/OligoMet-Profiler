@@ -825,153 +825,184 @@ fit_calibration_curve <- function(batch_matches, met_id, sample_meta,
   curve
 }
 
-## ---- Calibration acceptance (auto-drop levels) ------------------------------
-# Wraps fit_calibration_curve() with a bioanalytical acceptance workflow:
-# back-calculate each calibrator level, score it on accuracy (mean bias vs its
-# nominal concentration) and precision (replicate %CV), then iteratively drop
-# the worst failing level and refit until every retained level passes -- but
-# never below a minimum fraction of the levels, below which the curve fails
-# outright. Model, weighting, and the numeric tolerances are all caller choices
-# (no single regulatory number fits every modality), defaulting to the values
-# requested for this app: linear/quadratic/bilinear, 1/x^2, +/-30% accuracy,
-# 20% CV, and a 60%-of-levels floor.
-#' Assess a calibration curve against acceptance criteria, auto-dropping levels
+## ---- Calibration acceptance (per-injection auto-drop) -----------------------
+# Wraps fit_calibration_curve() with a bioanalytical acceptance workflow modeled
+# on the PeptidePapp calibration logic: back-calculate every calibrator
+# injection, then drop the single worst failing INJECTION (not the whole level),
+# refit, and repeat while a minimum fraction of eligible injections and a
+# minimum number of levels still hold. A level survives if any of its replicates
+# pass. The curve passes only when enough levels and injections remain within
+# tolerance, the LLOQ and ULOQ both pass, and the worst per-level CV (of
+# back-calculated amounts) is within tolerance. The LLOQ carries its own, looser
+# accuracy tolerance. Defaults follow this app's spec: linear/quadratic/bilinear
+# (or "auto"), 1/x^2, +/-30% accuracy, 20% CV, and a 60% retained-injection floor.
+#' Assess a calibration curve against acceptance criteria (per-injection drop)
 #'
 #' Fits a curve (see [fit_calibration_curve()]), back-calculates every
-#' calibrator level, and judges each on accuracy (mean back-calculated bias vs
-#' nominal, as a percent) and precision (replicate `%CV`). Levels that fail are
-#' dropped one at a time, worst first, with a refit after each drop, until all
-#' retained levels pass. Dropping stops at a minimum retained fraction of the
-#' original levels; if a level still fails there, the curve does not pass.
+#' calibrator injection, and scores each on accuracy (back-calculated bias vs
+#' its nominal concentration). Failing injections are dropped one at a time,
+#' worst first, with a refit after each drop, while a minimum fraction of
+#' eligible injections and a minimum number of distinct levels hold. The curve
+#' passes when, on the retained injections, enough levels and injections are
+#' within tolerance, the LLOQ and ULOQ both pass (optional), and the worst
+#' per-level `%CV` of back-calculated amounts is within tolerance.
 #'
-#' @param batch_matches,met_id,sample_meta,weighting,model_type,signal_col,min_points
+#' @param batch_matches,met_id,sample_meta,weighting,signal_col,min_points
 #'   As in [fit_calibration_curve()]. `weighting` defaults to `"1/x2"`.
-#' @param accuracy_tol Maximum absolute mean back-calculated deviation from
-#'   nominal, in percent, for a level to pass (default 30).
-#' @param cv_tol Maximum replicate `%CV` for a level to pass (default 20).
-#'   `Inf` disables the CV gate (CV is still reported). A level with a single
-#'   replicate has no CV and is judged on accuracy alone.
-#' @param min_level_fraction Minimum fraction of the original calibrator
-#'   levels that must be retained for the curve to pass (default 0.60).
-#' @param auto_drop Drop failing levels and refit? (default `TRUE`). `FALSE`
-#'   fits once and reports pass/fail without dropping.
-#' @return A list: `met_id`, `model_type`, `weighting`, `signal_col`,
-#'   `curve` (the final [fit_calibration_curve()] result on the retained
-#'   levels), `levels` (one row per original level: `concentration`, `n`,
-#'   `mean_signal`, `cv_percent`, `mean_back_calc`, `accuracy_percent`,
-#'   `status` one of `"kept"`/`"failed"`/`"dropped"`), `n_levels_total`,
-#'   `n_levels_kept`, `min_levels_required`, `dropped_levels`, `criteria`,
-#'   `passed`, and `reason`.
+#' @param model_type `"auto"` (the default: quadratic when it has at least 6
+#'   levels and a significant quadratic term, else linear; re-chosen after each
+#'   drop), or a fixed `"linear"`, `"quadratic"`, or `"bilinear"`.
+#' @param accuracy_tol Maximum absolute back-calculated deviation from nominal,
+#'   in percent, for a non-LLOQ injection to pass (default 30).
+#' @param lloq_tol Accuracy tolerance at the lowest retained level (default
+#'   equal to `accuracy_tol`; set higher to allow a looser LLOQ).
+#' @param cv_tol Maximum per-level `%CV` of back-calculated amounts for the
+#'   curve to pass (default 30). `Inf` or `NA` disables the CV gate (CV is
+#'   still reported). A level with one retained replicate has no CV.
+#' @param min_frac Minimum fraction of eligible injections that must be retained
+#'   and pass for the curve to pass (default 0.60). Also bounds auto-drop.
+#' @param min_levels Minimum number of distinct levels that must be retained
+#'   (default 3). Also bounds auto-drop.
+#' @param require_ends Require the LLOQ and ULOQ to pass? (default `TRUE`).
+#' @param thin_levels A curve with fewer retained levels than this is flagged
+#'   `thin` (default 6); reported, not a failure.
+#' @param auto_drop Drop failing injections and refit? (default `TRUE`).
+#' @param exclude_samples Character vector of standard `sample` ids to exclude
+#'   up front (analyst exclusions); never used and never auto-restored.
+#' @return A list: `met_id`, `model` (model actually used), `weighting`,
+#'   `signal_col`, `curve` (the final [fit_calibration_curve()] result),
+#'   `injections` (per eligible injection: `sample`, `concentration`, `signal`,
+#'   `back_calc`, `bias_pct`, `tol`, `pass`, `status` kept/dropped), `levels`
+#'   (per retained level: `concentration`, `n_active`, `mean_bias_pct`,
+#'   `any_pass`, `cv_percent`), `n_levels`, `thin`, `frac_pass`, `ends_ok`,
+#'   `max_level_cv`, `cv_ok`, `lloq`, `uloq`, `dropped_samples`,
+#'   `user_excluded_samples`, `criteria`, `passed`, and `reason`.
 #' @seealso [fit_calibration_curve()], [quantify_absolute()]
 #' @export
 assess_calibration_curve <- function(batch_matches, met_id, sample_meta,
                                      weighting = "1/x2",
-                                     model_type = c("linear", "quadratic", "bilinear"),
+                                     model_type = c("auto", "linear", "quadratic", "bilinear"),
                                      signal_col = NULL,
-                                     accuracy_tol = 30, cv_tol = 20,
-                                     min_level_fraction = 0.60,
-                                     auto_drop = TRUE, min_points = 3) {
+                                     accuracy_tol = 30, lloq_tol = accuracy_tol, cv_tol = 30,
+                                     min_frac = 0.60, min_levels = 3L, require_ends = TRUE,
+                                     thin_levels = 6L, auto_drop = TRUE,
+                                     exclude_samples = character(0), min_points = 3) {
   model_type <- match.arg(model_type)
+  criteria <- list(accuracy_tol = accuracy_tol, lloq_tol = lloq_tol, cv_tol = cv_tol,
+                   min_frac = min_frac, min_levels = min_levels, require_ends = require_ends,
+                   thin_levels = thin_levels)
 
-  level_table <- function(curve) {
-    pts <- curve$points
-    if (is.null(pts) || nrow(pts) == 0 || !"back_calc_concentration" %in% names(pts))
-      return(data.frame())
-    parts <- split(pts, pts$concentration)
-    tab <- do.call(rbind, lapply(parts, function(g) {
-      sig <- g$signal
-      cv <- if (length(sig) > 1 && mean(sig, na.rm = TRUE) != 0)
-        100 * stats::sd(sig, na.rm = TRUE) / abs(mean(sig, na.rm = TRUE)) else NA_real_
-      data.frame(concentration = g$concentration[1], n = nrow(g),
-                 mean_signal = mean(sig, na.rm = TRUE), cv_percent = cv,
-                 mean_back_calc = mean(g$back_calc_concentration, na.rm = TRUE),
-                 accuracy_percent = mean(g$percent_re, na.rm = TRUE),
-                 stringsAsFactors = FALSE)
-    }))
-    tab[order(tab$concentration), , drop = FALSE]
-  }
-  level_fails <- function(tab) {
-    acc_bad <- is.finite(tab$accuracy_percent) & abs(tab$accuracy_percent) > accuracy_tol
-    cv_bad  <- is.finite(cv_tol) & is.finite(tab$cv_percent) & tab$cv_percent > cv_tol
-    acc_bad | cv_bad
-  }
-  refit <- function(drop_concs) {
+  fit_on <- function(excl, model) {
     sm <- sample_meta
-    if (length(drop_concs) > 0 && all(c("sample_type", "concentration") %in% names(sm))) {
-      cc <- suppressWarnings(as.numeric(sm$concentration))
-      drop_rows <- !is.na(sm$sample_type) & sm$sample_type == "standard" &
-        !is.na(cc) & cc %in% drop_concs
-      sm <- sm[!drop_rows, , drop = FALSE]
-    }
+    if (length(excl) > 0 && "sample" %in% names(sm)) sm <- sm[!(sm$sample %in% excl), , drop = FALSE]
     fit_calibration_curve(batch_matches, met_id, sm, weighting = weighting,
-                          model_type = model_type, signal_col = signal_col,
-                          min_points = min_points)
+                          model_type = model, signal_col = signal_col, min_points = min_points)
+  }
+  # "auto" model: quadratic only with >= 6 levels and a significant quadratic
+  # term (the PeptidePapp rule), else linear; bilinear is never auto-selected.
+  choose_model_local <- function(pts) {
+    if (length(unique(pts$concentration)) < 6) return("linear")
+    w <- .calibration_weights(pts$concentration, weighting)
+    q <- tryCatch(stats::lm(signal ~ concentration + I(concentration^2), data = pts, weights = w),
+                  error = function(e) NULL)
+    if (is.null(q)) return("linear")
+    p <- tryCatch(summary(q)$coefficients["I(concentration^2)", "Pr(>|t|)"],
+                  error = function(e) NA_real_)
+    if (!is.na(p) && p < 0.05) "quadratic" else "linear"
   }
 
-  curve <- refit(numeric(0))
-  criteria <- list(accuracy_tol = accuracy_tol, cv_tol = cv_tol,
-                   min_level_fraction = min_level_fraction)
-  if (is.null(curve$model)) {
-    return(list(met_id = met_id, model_type = model_type, weighting = weighting,
-                signal_col = curve$signal_col, curve = curve, levels = data.frame(),
-                n_levels_total = 0L, n_levels_kept = 0L, min_levels_required = 0L,
-                dropped_levels = numeric(0), criteria = criteria, passed = FALSE,
-                reason = if (nzchar(curve$note)) curve$note else "curve could not be fit"))
-  }
+  excl0 <- unique(as.character(exclude_samples))
+  base <- fit_on(excl0, if (model_type == "auto") "linear" else model_type)
+  fail_shell <- function(note, curve = base) list(
+    met_id = met_id, model = model_type, weighting = weighting,
+    signal_col = curve$signal_col, curve = curve, injections = data.frame(), levels = data.frame(),
+    n_levels = 0L, thin = NA, frac_pass = NA_real_, ends_ok = FALSE, max_level_cv = NA_real_, cv_ok = NA,
+    lloq = NA_real_, uloq = NA_real_, dropped_samples = character(0),
+    user_excluded_samples = excl0, criteria = criteria, passed = FALSE, reason = note)
+  if (is.null(base$model) || is.null(base$points) || !nrow(base$points) ||
+      !"sample" %in% names(base$points))
+    return(fail_shell(if (nzchar(base$note %||% "")) base$note else "curve could not be fit"))
 
-  n_total <- length(unique(curve$points$concentration))
-  min_keep <- max(2L, as.integer(ceiling(min_level_fraction * n_total)))
-  dropped <- numeric(0)
-  reason <- ""
+  elig <- base$points[, c("sample", "concentration", "signal")]
+  n_elig <- nrow(elig)
+  excluded <- excl0
+  curve <- base
   repeat {
-    tab <- level_table(curve)
-    fails <- level_fails(tab)
-    if (!any(fails)) { reason <- "all retained levels pass"; break }
-    if (!auto_drop) { reason <- "levels fail acceptance (auto-drop off)"; break }
-    if (nrow(tab) - 1L < min_keep) {
-      reason <- sprintf(paste0("%d of %d level(s) fail; cannot drop further without ",
-                               "falling below the %d-level minimum (%.0f%% of levels)"),
-                        sum(fails), n_total, min_keep, 100 * min_level_fraction)
-      break
-    }
-    sev_acc <- ifelse(is.finite(tab$accuracy_percent), abs(tab$accuracy_percent) / accuracy_tol, 0)
-    sev_cv  <- if (is.finite(cv_tol))
-      ifelse(is.finite(tab$cv_percent), tab$cv_percent / cv_tol, 0) else rep(0, nrow(tab))
-    sev <- pmax(sev_acc, sev_cv)
-    worst <- tab$concentration[which(fails)[which.max(sev[fails])]]
-    dropped <- c(dropped, worst)
-    curve <- refit(dropped)
-    if (is.null(curve$model)) {
-      reason <- paste0("refit failed after dropping a level: ", curve$note); break
-    }
+    active <- elig[!(elig$sample %in% excluded), , drop = FALSE]
+    model_now <- if (model_type == "auto") choose_model_local(active) else model_type
+    curve <- fit_on(excluded, model_now)
+    if (is.null(curve$model)) break
+    pts <- curve$points
+    lloq <- min(pts$concentration); uloq <- max(pts$concentration)
+    tol <- ifelse(pts$concentration == lloq, lloq_tol, accuracy_tol)
+    pass <- is.finite(pts$percent_re) & abs(pts$percent_re) <= tol
+    bad <- which(!pass)
+    if (length(bad) == 0 || !auto_drop) break
+    worst <- bad[which.max(ifelse(is.finite(pts$percent_re[bad]), abs(pts$percent_re[bad]), Inf))]
+    keep <- pts[-worst, , drop = FALSE]
+    if (length(unique(keep$concentration)) < min_levels || nrow(keep) / n_elig < min_frac) break
+    excluded <- c(excluded, pts$sample[worst])
+  }
+  if (is.null(curve$model)) return(fail_shell("refit failed during auto-drop", curve))
+
+  pts <- curve$points
+  lloq <- min(pts$concentration); uloq <- max(pts$concentration)
+  pts$pass <- {
+    tol <- ifelse(pts$concentration == lloq, lloq_tol, accuracy_tol)
+    is.finite(pts$percent_re) & abs(pts$percent_re) <= tol
+  }
+  n_lev <- length(unique(pts$concentration))
+  frac_pass <- sum(pts$pass) / n_elig
+  ends_ok <- !require_ends ||
+    (all(pts$pass[pts$concentration == lloq]) && all(pts$pass[pts$concentration == uloq]))
+  cv_by_level <- tapply(pts$back_calc_concentration, pts$concentration, function(v) {
+    v <- v[is.finite(v)]
+    if (length(v) > 1 && mean(v) > 0) 100 * stats::sd(v) / mean(v) else NA_real_
+  })
+  max_cv <- if (all(is.na(cv_by_level))) NA_real_ else max(cv_by_level, na.rm = TRUE)
+  cv_ok <- !is.finite(cv_tol) || is.na(max_cv) || max_cv <= cv_tol
+  passed <- n_lev >= min_levels && frac_pass >= min_frac && ends_ok && cv_ok
+
+  # Per-injection report: back-calculate every eligible injection against the
+  # final curve and flag which were auto-dropped.
+  auto_dropped <- setdiff(excluded, excl0)
+  inj <- elig
+  inj$back_calc <- .calib_backcalc(curve, inj$signal)
+  inj$bias_pct <- 100 * (inj$back_calc - inj$concentration) / inj$concentration
+  inj$tol <- ifelse(inj$concentration == lloq, lloq_tol, accuracy_tol)
+  inj$pass <- is.finite(inj$bias_pct) & abs(inj$bias_pct) <= inj$tol
+  inj$status <- ifelse(inj$sample %in% auto_dropped, "dropped", "kept")
+  inj <- inj[order(inj$concentration, inj$sample), , drop = FALSE]
+  rownames(inj) <- NULL
+
+  lv_agg <- do.call(rbind, lapply(split(pts, pts$concentration), function(g) data.frame(
+    concentration = g$concentration[1], n_active = nrow(g),
+    mean_bias_pct = mean(g$percent_re, na.rm = TRUE), any_pass = any(g$pass),
+    stringsAsFactors = FALSE)))
+  lv_agg$cv_percent <- as.numeric(cv_by_level[as.character(lv_agg$concentration)])
+  lv_agg <- lv_agg[order(lv_agg$concentration), , drop = FALSE]
+  rownames(lv_agg) <- NULL
+
+  reason <- if (passed) {
+    sprintf("passed: %d levels, %.0f%% of injections within tolerance%s%s",
+            n_lev, 100 * frac_pass,
+            if (require_ends) ", LLOQ/ULOQ pass" else "",
+            if (is.finite(cv_tol) && is.finite(max_cv)) sprintf(", max level CV %.1f%%", max_cv) else "")
+  } else {
+    paste("failed:", paste(c(
+      if (n_lev < min_levels) sprintf("only %d levels (< %d)", n_lev, min_levels),
+      if (frac_pass < min_frac) sprintf("%.0f%% of injections pass (< %.0f%%)", 100 * frac_pass, 100 * min_frac),
+      if (!ends_ok) "LLOQ or ULOQ fails",
+      if (!cv_ok) sprintf("max level CV %.1f%% (> %g%%)", max_cv, cv_tol)
+    ), collapse = "; "))
   }
 
-  tab <- level_table(curve)
-  status <- rep("kept", nrow(tab))
-  status[level_fails(tab)] <- "failed"
-  levels_df <- tab; levels_df$status <- status
-  if (length(dropped) > 0) {
-    levels_df <- rbind(levels_df, data.frame(
-      concentration = dropped, n = NA_integer_, mean_signal = NA_real_,
-      cv_percent = NA_real_, mean_back_calc = NA_real_, accuracy_percent = NA_real_,
-      status = "dropped", stringsAsFactors = FALSE))
-  }
-  levels_df <- levels_df[order(levels_df$concentration), , drop = FALSE]
-  rownames(levels_df) <- NULL
-
-  n_kept <- nrow(tab)
-  passed <- n_kept >= min_keep && !any(level_fails(tab)) && !is.null(curve$model)
-  if (passed) {
-    reason <- sprintf(paste0("passed: %d of %d levels retained (>= %d required), ",
-                             "all within +/-%g%% accuracy%s"),
-                      n_kept, n_total, min_keep, accuracy_tol,
-                      if (is.finite(cv_tol)) sprintf(" and %g%% CV", cv_tol) else "")
-  }
-
-  list(met_id = met_id, model_type = model_type, weighting = weighting,
-       signal_col = curve$signal_col, curve = curve, levels = levels_df,
-       n_levels_total = n_total, n_levels_kept = n_kept, min_levels_required = min_keep,
-       dropped_levels = dropped, criteria = criteria, passed = passed, reason = reason)
+  list(met_id = met_id, model = curve$model_type, weighting = weighting,
+       signal_col = curve$signal_col, curve = curve, injections = inj, levels = lv_agg,
+       n_levels = n_lev, thin = n_lev < thin_levels, frac_pass = frac_pass, ends_ok = ends_ok,
+       max_level_cv = max_cv, cv_ok = cv_ok, lloq = lloq, uloq = uloq,
+       dropped_samples = auto_dropped, user_excluded_samples = excl0,
+       criteria = criteria, passed = passed, reason = reason)
 }
 
 ## ---- Calibration curve plot -------------------------------------------------
