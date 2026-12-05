@@ -825,6 +825,155 @@ fit_calibration_curve <- function(batch_matches, met_id, sample_meta,
   curve
 }
 
+## ---- Calibration acceptance (auto-drop levels) ------------------------------
+# Wraps fit_calibration_curve() with a bioanalytical acceptance workflow:
+# back-calculate each calibrator level, score it on accuracy (mean bias vs its
+# nominal concentration) and precision (replicate %CV), then iteratively drop
+# the worst failing level and refit until every retained level passes -- but
+# never below a minimum fraction of the levels, below which the curve fails
+# outright. Model, weighting, and the numeric tolerances are all caller choices
+# (no single regulatory number fits every modality), defaulting to the values
+# requested for this app: linear/quadratic/bilinear, 1/x^2, +/-30% accuracy,
+# 20% CV, and a 60%-of-levels floor.
+#' Assess a calibration curve against acceptance criteria, auto-dropping levels
+#'
+#' Fits a curve (see [fit_calibration_curve()]), back-calculates every
+#' calibrator level, and judges each on accuracy (mean back-calculated bias vs
+#' nominal, as a percent) and precision (replicate `%CV`). Levels that fail are
+#' dropped one at a time, worst first, with a refit after each drop, until all
+#' retained levels pass. Dropping stops at a minimum retained fraction of the
+#' original levels; if a level still fails there, the curve does not pass.
+#'
+#' @param batch_matches,met_id,sample_meta,weighting,model_type,signal_col,min_points
+#'   As in [fit_calibration_curve()]. `weighting` defaults to `"1/x2"`.
+#' @param accuracy_tol Maximum absolute mean back-calculated deviation from
+#'   nominal, in percent, for a level to pass (default 30).
+#' @param cv_tol Maximum replicate `%CV` for a level to pass (default 20).
+#'   `Inf` disables the CV gate (CV is still reported). A level with a single
+#'   replicate has no CV and is judged on accuracy alone.
+#' @param min_level_fraction Minimum fraction of the original calibrator
+#'   levels that must be retained for the curve to pass (default 0.60).
+#' @param auto_drop Drop failing levels and refit? (default `TRUE`). `FALSE`
+#'   fits once and reports pass/fail without dropping.
+#' @return A list: `met_id`, `model_type`, `weighting`, `signal_col`,
+#'   `curve` (the final [fit_calibration_curve()] result on the retained
+#'   levels), `levels` (one row per original level: `concentration`, `n`,
+#'   `mean_signal`, `cv_percent`, `mean_back_calc`, `accuracy_percent`,
+#'   `status` one of `"kept"`/`"failed"`/`"dropped"`), `n_levels_total`,
+#'   `n_levels_kept`, `min_levels_required`, `dropped_levels`, `criteria`,
+#'   `passed`, and `reason`.
+#' @seealso [fit_calibration_curve()], [quantify_absolute()]
+#' @export
+assess_calibration_curve <- function(batch_matches, met_id, sample_meta,
+                                     weighting = "1/x2",
+                                     model_type = c("linear", "quadratic", "bilinear"),
+                                     signal_col = NULL,
+                                     accuracy_tol = 30, cv_tol = 20,
+                                     min_level_fraction = 0.60,
+                                     auto_drop = TRUE, min_points = 3) {
+  model_type <- match.arg(model_type)
+
+  level_table <- function(curve) {
+    pts <- curve$points
+    if (is.null(pts) || nrow(pts) == 0 || !"back_calc_concentration" %in% names(pts))
+      return(data.frame())
+    parts <- split(pts, pts$concentration)
+    tab <- do.call(rbind, lapply(parts, function(g) {
+      sig <- g$signal
+      cv <- if (length(sig) > 1 && mean(sig, na.rm = TRUE) != 0)
+        100 * stats::sd(sig, na.rm = TRUE) / abs(mean(sig, na.rm = TRUE)) else NA_real_
+      data.frame(concentration = g$concentration[1], n = nrow(g),
+                 mean_signal = mean(sig, na.rm = TRUE), cv_percent = cv,
+                 mean_back_calc = mean(g$back_calc_concentration, na.rm = TRUE),
+                 accuracy_percent = mean(g$percent_re, na.rm = TRUE),
+                 stringsAsFactors = FALSE)
+    }))
+    tab[order(tab$concentration), , drop = FALSE]
+  }
+  level_fails <- function(tab) {
+    acc_bad <- is.finite(tab$accuracy_percent) & abs(tab$accuracy_percent) > accuracy_tol
+    cv_bad  <- is.finite(cv_tol) & is.finite(tab$cv_percent) & tab$cv_percent > cv_tol
+    acc_bad | cv_bad
+  }
+  refit <- function(drop_concs) {
+    sm <- sample_meta
+    if (length(drop_concs) > 0 && all(c("sample_type", "concentration") %in% names(sm))) {
+      cc <- suppressWarnings(as.numeric(sm$concentration))
+      drop_rows <- !is.na(sm$sample_type) & sm$sample_type == "standard" &
+        !is.na(cc) & cc %in% drop_concs
+      sm <- sm[!drop_rows, , drop = FALSE]
+    }
+    fit_calibration_curve(batch_matches, met_id, sm, weighting = weighting,
+                          model_type = model_type, signal_col = signal_col,
+                          min_points = min_points)
+  }
+
+  curve <- refit(numeric(0))
+  criteria <- list(accuracy_tol = accuracy_tol, cv_tol = cv_tol,
+                   min_level_fraction = min_level_fraction)
+  if (is.null(curve$model)) {
+    return(list(met_id = met_id, model_type = model_type, weighting = weighting,
+                signal_col = curve$signal_col, curve = curve, levels = data.frame(),
+                n_levels_total = 0L, n_levels_kept = 0L, min_levels_required = 0L,
+                dropped_levels = numeric(0), criteria = criteria, passed = FALSE,
+                reason = if (nzchar(curve$note)) curve$note else "curve could not be fit"))
+  }
+
+  n_total <- length(unique(curve$points$concentration))
+  min_keep <- max(2L, as.integer(ceiling(min_level_fraction * n_total)))
+  dropped <- numeric(0)
+  reason <- ""
+  repeat {
+    tab <- level_table(curve)
+    fails <- level_fails(tab)
+    if (!any(fails)) { reason <- "all retained levels pass"; break }
+    if (!auto_drop) { reason <- "levels fail acceptance (auto-drop off)"; break }
+    if (nrow(tab) - 1L < min_keep) {
+      reason <- sprintf(paste0("%d of %d level(s) fail; cannot drop further without ",
+                               "falling below the %d-level minimum (%.0f%% of levels)"),
+                        sum(fails), n_total, min_keep, 100 * min_level_fraction)
+      break
+    }
+    sev_acc <- ifelse(is.finite(tab$accuracy_percent), abs(tab$accuracy_percent) / accuracy_tol, 0)
+    sev_cv  <- if (is.finite(cv_tol))
+      ifelse(is.finite(tab$cv_percent), tab$cv_percent / cv_tol, 0) else rep(0, nrow(tab))
+    sev <- pmax(sev_acc, sev_cv)
+    worst <- tab$concentration[which(fails)[which.max(sev[fails])]]
+    dropped <- c(dropped, worst)
+    curve <- refit(dropped)
+    if (is.null(curve$model)) {
+      reason <- paste0("refit failed after dropping a level: ", curve$note); break
+    }
+  }
+
+  tab <- level_table(curve)
+  status <- rep("kept", nrow(tab))
+  status[level_fails(tab)] <- "failed"
+  levels_df <- tab; levels_df$status <- status
+  if (length(dropped) > 0) {
+    levels_df <- rbind(levels_df, data.frame(
+      concentration = dropped, n = NA_integer_, mean_signal = NA_real_,
+      cv_percent = NA_real_, mean_back_calc = NA_real_, accuracy_percent = NA_real_,
+      status = "dropped", stringsAsFactors = FALSE))
+  }
+  levels_df <- levels_df[order(levels_df$concentration), , drop = FALSE]
+  rownames(levels_df) <- NULL
+
+  n_kept <- nrow(tab)
+  passed <- n_kept >= min_keep && !any(level_fails(tab)) && !is.null(curve$model)
+  if (passed) {
+    reason <- sprintf(paste0("passed: %d of %d levels retained (>= %d required), ",
+                             "all within +/-%g%% accuracy%s"),
+                      n_kept, n_total, min_keep, accuracy_tol,
+                      if (is.finite(cv_tol)) sprintf(" and %g%% CV", cv_tol) else "")
+  }
+
+  list(met_id = met_id, model_type = model_type, weighting = weighting,
+       signal_col = curve$signal_col, curve = curve, levels = levels_df,
+       n_levels_total = n_total, n_levels_kept = n_kept, min_levels_required = min_keep,
+       dropped_levels = dropped, criteria = criteria, passed = passed, reason = reason)
+}
+
 ## ---- Calibration curve plot -------------------------------------------------
 # Standards (fit_calibration_curve()'s own `points`) as the scatter the
 # line is actually fit to, plus dotted vlines at the fitted conc_range --
