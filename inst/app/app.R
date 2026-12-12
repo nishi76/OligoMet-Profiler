@@ -258,7 +258,7 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
   "ui_mode",
   "seq", "oligo_name", "output_prefix", "output_dir", "conj5", "conj3",
   "max_3p", "max_5p", "endo", "endo_sites", "min_frag_len", "conj_catab", "incl_scope", "incl_max",
-  "z_min", "z_max", "n_iso", "max_oxid", "h_offset", "use_envipat",
+  "acq_mode", "z_min", "z_max", "n_iso", "max_oxid", "h_offset", "use_envipat",
   "method_length", "ms2_z_min", "ms2_z_max", "hcd_nce",
   "ms1_target_cap", "ms2_target_cap",
   "enable_ms", "ppm_tol", "noise_mode", "min_intensity", "sn_threshold",
@@ -288,6 +288,7 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
   conj_catab     = function(s, v) updateCheckboxInput(s, "conj_catab", value = v),
   incl_scope     = function(s, v) updateRadioButtons(s, "incl_scope", selected = v),
   incl_max       = function(s, v) updateNumericInput(s, "incl_max", value = v),
+  acq_mode       = function(s, v) updateSelectInput(s, "acq_mode", selected = v),
   z_min          = function(s, v) updateNumericInput(s, "z_min", value = v),
   z_max          = function(s, v) updateNumericInput(s, "z_max", value = v),
   n_iso          = function(s, v) updateNumericInput(s, "n_iso", value = v),
@@ -730,6 +731,15 @@ ui <- fluidPage(
           ),
           tags$div(class = "sidebar-section",
             tags$h5("Mass & Isotope"),
+            selectInput("acq_mode",
+                        label = .with_info("LC-MS acquisition mode",
+                          "ESI polarity for every m/z in the library (charge envelope, ",
+                          "isotope clusters, PRM/MS1 targets, fragments, MS matching). ",
+                          "Negative is the ion-pairing oligo default; choose Positive for a ",
+                          "PMO run in 0.1% formic acid / ACN, where the envelope is [M+zH]+."),
+                        choices = c("Negative ESI  [M - zH]⁻" = "negative",
+                                    "Positive ESI  [M + zH]⁺" = "positive"),
+                        selected = DEFAULT_PIPELINE_PARAMS$acq_mode),
             fluidRow(
               column(6, numericInput("z_min", "Min charge z",
                                      value = DEFAULT_PIPELINE_PARAMS$z_min, min = 1, max = 20)),
@@ -3275,6 +3285,12 @@ server <- function(input, output, session) {
     rv$status_text <- "Running...\n"
     ms2_lib_rv(NULL)
 
+    # ESI polarity for every m/z in this run (charge envelope, isotope
+    # clusters, PRM/MS1 targets, fragments, MS matching). Set once here so the
+    # whole library and any MS matching downstream use the selected mode; the
+    # mass engine reads getOption("oligomet.ion_mode") (default negative).
+    options(oligomet.ion_mode = input$acq_mode %||% "negative")
+
     # Validate inputs
     seq_str <- trimws(input$seq)
     if (nchar(seq_str) == 0) {
@@ -3941,6 +3957,9 @@ server <- function(input, output, session) {
 
     rv$ready <- FALSE
     rv$status_text <- "Running...\n"
+    # Match the library's ESI polarity for batch MS matching (see the
+    # single-file run above); the mass engine reads this option.
+    options(oligomet.ion_mode = input$acq_mode %||% "negative")
 
     tryCatch({
 

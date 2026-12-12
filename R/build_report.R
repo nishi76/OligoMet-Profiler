@@ -28,7 +28,7 @@ plot_charge_envelope <- function(met, dict = STANDARD_DICT, z_range = 3:12,
     mass <- ps_oxid_mass(info$mono_mass, k)
     for (z in z_range) {
       rows[[length(rows) + 1]] <- data.frame(
-        z = z, mz = (mass + h_offset - z * .PROTON) / z,
+        z = z, mz = .ion_mz(mass, z, h_offset),
         k_oxid = k, stringsAsFactors = FALSE)
     }
   }
@@ -335,7 +335,15 @@ build_report <- function(spec, mets, dict, validation, ms_results = NULL,
     "- Endonuclease internal cleavage (single-cut fragments)",
     "- PS→PO oxidation series (0 through k events, -15.977 Da each)", "",
     "### Mass Calculation", "",
-    "Monoisotopic masses were computed from atomic masses (IUPAC). Charge state envelopes were calculated for negative ESI mode: [M - zH]^z- with m/z = (M - z * proton) / z. Isotope patterns were computed via enviPat or built-in convolution.", "",
+    {
+      pos <- identical(.ion_mode(), "positive")
+      sprintf(paste0("Monoisotopic masses were computed from atomic masses (IUPAC). Charge state ",
+                     "envelopes were calculated for %s ESI mode: %s with m/z = (M %s z * proton) / z. ",
+                     "Isotope patterns were computed via enviPat or built-in convolution."),
+              if (pos) "positive" else "negative",
+              if (pos) "[M + zH]^z+" else "[M - zH]^z-",
+              if (pos) "+" else "-")
+    }, "",
     "### MS/MS Fragmentation", "",
     "McLuckey fragment ions (a, a-B, b, c, w, x, y) and internal fragments (w-a, w-b) were generated for each metabolite. PS diagnostic ions at m/z 94.9452 and 192.9746 were checked. Sequence coverage was computed as the fraction of backbone cleavage sites confirmed by matched fragments. The confirmation score combines coverage (0-50 pts), match count (0-25 pts), mass accuracy (0-15 pts), and diagnostic ion presence (0-10 pts).", "",
     "### References", "",

@@ -108,7 +108,7 @@ build_ms1_library <- function(mets, dict = STANDARD_DICT, z_range = 3:12,
       # selection keeps the monoisotopic peak plus the top-(n_iso-1) by
       # abundance, so for a 7 kDa oligo the second peak kept is typically
       # M+7, not M+1. Recover the real offset from the neutral mass.
-      neutral <- g$mz * z + z * .PROTON - h_offset
+      neutral <- .ion_neutral(g$mz, z, h_offset)
       offset <- round(neutral - g$mono_mass)
 
       # The isotope engine bins masses to 0.0001 Da at every convolution
@@ -117,7 +117,7 @@ build_ms1_library <- function(mets, dict = STANDARD_DICT, z_range = 3:12,
       # the exact masses the rest of the pipeline reports. Peak *spacing* is
       # unaffected by the accumulated offset, so anchor the cluster by
       # shifting it rigidly onto the m/z computed directly from the formula.
-      prec_mz <- (g$mono_mass[1] + h_offset - z * .PROTON) / z
+      prec_mz <- .ion_mz(g$mono_mass[1], z, h_offset)
       mz <- g$mz
       if (any(offset == 0)) mz <- mz + (prec_mz - mz[offset == 0][1])
 
@@ -216,7 +216,7 @@ build_ms2_library <- function(mets, dict = STANDARD_DICT,
     if (nrow(peaks) == 0) next
 
     for (z in precursor_z_range) {
-      prec_mz <- (info$mono_mass + h_offset - z * .PROTON) / z
+      prec_mz <- .ion_mz(info$mono_mass, z, h_offset)
       fields <- c(
         met_id      = met$id,
         met_kind    = met$kind,
@@ -356,7 +356,7 @@ build_empirical_ms2_library <- function(mets, dict = STANDARD_DICT,
     mass <- ps_oxid_mass(info$mono_mass, sub$k_oxid[1])
     fv <- ps_oxid_formula(info$formula_vec, sub$k_oxid[1])
     ad_shift <- if (identical(sub$adduct[1], "H")) 0 else adduct_shift(sub$adduct[1])
-    prec_mz <- (mass + ad_shift + h_offset - sub$z[1] * .PROTON) / sub$z[1]
+    prec_mz <- .ion_mz(mass + ad_shift, sub$z[1], h_offset)
 
     recs[[length(recs) + 1]] <- .spectrum_record(
       name = paste0(met$name, if (sub$k_oxid[1] > 0) paste0(" +", sub$k_oxid[1], "Ox") else "",

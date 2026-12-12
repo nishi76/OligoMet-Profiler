@@ -39,7 +39,7 @@
       mass <- ps_oxid_mass(info$mono_mass, k)
       compound <- if (k == 0) met$name else paste0(met$name, " +", k, "Ox")
       for (z in z_range) {
-        mz <- (mass + h_offset - z * .PROTON) / z
+        mz <- .ion_mz(mass, z, h_offset)
         if (mz < mz_min || mz > mz_max) next
         rows[[length(rows) + 1]] <- data.frame(
           Compound = compound,

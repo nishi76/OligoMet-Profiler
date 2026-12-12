@@ -173,7 +173,7 @@
     series <- ps_oxidation_series(met, max_oxid = max_oxid, dict = dict)
     series <- series[series$k <= min(met$n_ps, max_oxid), , drop = FALSE]
     mz <- vapply(z_range,
-                 function(z) round((series$mono_mass + h_offset - z * .PROTON) / z, 4),
+                 function(z) round(.ion_mz(series$mono_mass, z, h_offset), 4),
                  numeric(nrow(series)))
     mz <- matrix(mz, nrow = nrow(series))
     colnames(mz) <- paste0("z", z_range)
@@ -227,7 +227,7 @@
     idx <- rep(seq_len(nrow(base)), each = length(z_range))
     out <- base[idx, , drop = FALSE]
     out$z <- rep(z_range, times = nrow(base))
-    out$mz <- round((out$mono_mass - out$z * .PROTON) / out$z, 4)
+    out$mz <- round(.ion_mz(out$mono_mass, out$z), 4)
     out
   })
   df <- do.call(rbind, chunks)
@@ -508,6 +508,9 @@
   row <- write_pair("Max 5' Truncation", opts$max_5p, row)
   row <- write_pair("Endonuclease", opts$endo, row)
   row <- write_pair("Max PS Oxidation", opts$max_oxid, row)
+  row <- write_pair("Acquisition Mode",
+                    if (identical(.ion_mode(), "positive")) "Positive ESI ([M+zH]z+)"
+                    else "Negative ESI ([M-zH]z-)", row)
   row <- write_pair("Charge State Range", paste(range(opts$z_range), collapse = " - "), row)
   row <- write_pair("Adducts", paste(opts$adducts, collapse = ", "), row)
   row <- write_pair("Mass Tolerance (ppm)", opts$ppm_tol, row)

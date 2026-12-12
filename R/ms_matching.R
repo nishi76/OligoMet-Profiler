@@ -516,7 +516,7 @@ match_ms1 <- function(mets, ms1_features, dict = STANDARD_DICT,
           # Calculate theoretical m/z for this adduct
           ad_shift <- if (ad == "H") 0 else adduct_shift(ad)
           theo_mass <- mass + ad_shift
-          theo_mz <- (theo_mass + h_offset - z * .PROTON) / z
+          theo_mz <- .ion_mz(theo_mass, z, h_offset)
           if (theo_mz < 100 || theo_mz > 3000) next
 
           # Find matching features
@@ -723,7 +723,7 @@ envelope_consistency <- function(matches, h_offset = 0) {
     # Back-calculate neutral mass from each charge state
     # M = z * mz + z * proton - h_offset - adduct_shift
     ad_shift <- if (g$adduct[1] == "H") 0 else adduct_shift(g$adduct[1])
-    masses <- g$z * g$obs_mz + g$z * .PROTON - h_offset - ad_shift
+    masses <- .ion_neutral(g$obs_mz, g$z, h_offset) - ad_shift
     if (nrow(g) < 2) {
       # a single charge state can't confirm envelope consistency, but its
       # own back-calculated mass is still a useful point estimate

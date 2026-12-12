@@ -343,7 +343,7 @@ studio_demo_inputs <- function(dict = STANDARD_DICT) {
       info <- metabolite_mass_info(met, dict)
       mass <- if (k > 0) ps_oxid_mass(info$mono_mass, k) else info$mono_mass
       z0 <- max(3L, as.integer(round(mass / 1000)))
-      theo_mz <- (mass - z0 * .PROTON) / z0
+      theo_mz <- .ion_mz(mass, z0)
       seed <- .studio_hash(c(sample_ids[si], id, k))
       sim <- .studio_with_seed(seed, {
         ppm <- max(-5, min(5, rnorm(1, 0, 1.4)))

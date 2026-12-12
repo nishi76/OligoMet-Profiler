@@ -62,7 +62,7 @@
                        base_loss = NA, internal_5 = NA, internal_3 = NA) {
   mass <- formula_mass(formula_vec, mono = TRUE)
   mz_rows <- lapply(z_range, function(z) {
-    data.frame(z = z, mz = (mass - z * .PROTON) / z,
+    data.frame(z = z, mz = .ion_mz(mass, z),
                stringsAsFactors = FALSE)
   })
   mz_df <- do.call(rbind, mz_rows)
@@ -518,7 +518,7 @@ match_fragments <- function(frags, ms2_peaks, tol_ppm = 25,
       for (ad in adducts) {
         # theoretical m/z at this charge and adduct
         ad_shift <- if (ad == "H") 0 else adduct_shift(ad)
-        theo_mz <- (f$mono_mass + ad_shift - z * .PROTON) / z
+        theo_mz <- .ion_mz(f$mono_mass + ad_shift, z)
         # find closest observed peak
         dmz <- abs(ms2_peaks$mz - theo_mz)
         best <- which.min(dmz)
@@ -742,7 +742,7 @@ prm_inclusion_list <- function(mets, dict = STANDARD_DICT, z_range = 3:12,
     for (k in 0:kmax) {
       mass <- ps_oxid_mass(info$mono_mass, k)
       for (z in z_range) {
-        mz <- (mass + h_offset - z * .PROTON) / z
+        mz <- .ion_mz(mass, z, h_offset)
         if (mz < 100 || mz > 3000) next  # typical Q1 range
         rows[[length(rows) + 1]] <- data.frame(
           met_id = met$id, met_name = met$name,

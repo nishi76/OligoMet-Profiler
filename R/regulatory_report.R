@@ -880,7 +880,7 @@
       if (!is.null(e)) {
         rw <- e$row
         if (identical(rw$adduct, "H") && rw$k_oxid == 0 && !is.null(info)) {
-          meas <- rw$obs_mz * rw$z + rw$z * .PROTON - (params$h_offset %||% 0)
+          meas <- .ion_neutral(rw$obs_mz, rw$z, params$h_offset %||% 0)
           kv[["Measured monoisotopic mass (Da)"]] <- sprintf("%.4f (%+.1f ppm)", meas, (meas - info$mono_mass) / info$mono_mass * 1e6)
         }
         kv[["Precursor ion"]] <- sprintf("%s: theoretical m/z %.4f, observed m/z %.4f (%+.1f ppm)%s",
@@ -897,8 +897,9 @@
             kv[["Charge-state mass agreement"]] <- sprintf("%d charge states, neutral-mass CV %.2f ppm", ec$n_z[1], ec$mass_cv_ppm[1])
         }
       } else if (!is.null(info)) {
-        zz <- z_all[((info$mono_mass - z_all * .PROTON) / z_all) >= 400 & ((info$mono_mass - z_all * .PROTON) / z_all) <= 2000]
-        if (length(zz)) kv[["Theoretical precursor m/z"]] <- paste(sprintf("%d- %.4f", zz, (info$mono_mass - zz * .PROTON) / zz), collapse = "; ")
+        zz <- z_all[(.ion_mz(info$mono_mass, z_all)) >= 400 & (.ion_mz(info$mono_mass, z_all)) <= 2000]
+        .zsgn <- if (identical(.ion_mode(), "positive")) "+" else "-"
+        if (length(zz)) kv[["Theoretical precursor m/z"]] <- paste(sprintf("%d%s %.4f", zz, .zsgn, .ion_mz(info$mono_mass, zz)), collapse = "; ")
       }
       kv[["Originating sample"]] <- orig_txt
       kv[["Detected in"]] <- sprintf("%d of %d study samples", r$n_detected, r$n_study)
@@ -922,11 +923,11 @@
                        error = function(x) NULL),
               sprintf("MS/MS spectrum of %s: acquired (top) against predicted fragment ions (bottom).", r$met_name), h = 3.2)
       } else if (!is.null(info)) {
-        zz <- z_all[((info$mono_mass - z_all * .PROTON) / z_all) >= 400]
-        zt <- if (length(zz)) zz[which.min(abs((info$mono_mass - zz * .PROTON) / zz - 1100))] else NA
+        zz <- z_all[(.ion_mz(info$mono_mass, z_all)) >= 400]
+        zt <- if (length(zz)) zz[which.min(abs(.ion_mz(info$mono_mass, zz) - 1100))] else NA
         if (!is.na(zt)) {
-          te <- list(row = data.frame(z = zt, adduct = "H", theo_mz = (info$mono_mass - zt * .PROTON) / zt, sample = "-"),
-                     theo_iso = .ev_nominal_isotopes(info$formula_str, zt, (info$mono_mass - zt * .PROTON) / zt,
+          te <- list(row = data.frame(z = zt, adduct = "H", theo_mz = .ion_mz(info$mono_mass, zt), sample = "-"),
+                     theo_iso = .ev_nominal_isotopes(info$formula_str, zt, .ion_mz(info$mono_mass, zt),
                                                      params$h_offset %||% 0, params$use_envipat %||% TRUE))
           FIG(plot_evidence_isotopes(te), sprintf("Theoretical isotope distribution of %s, %s.", r$met_name, .ev_ion_label(zt)), h = 2.5)
         }

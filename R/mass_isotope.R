@@ -33,6 +33,29 @@
   NH4 = .atomic_mass_mono[["N"]]  + 4 * .atomic_mass_mono[["H"]] - .atomic_mass_mono[["H"]]  # +17.026549 (N+3H net)
 )
 
+## ---- Ionization polarity ---------------------------------------------------
+# Negative ESI (the default for ion-pairing oligo LC-MS) observes [M - zH]^z-;
+# positive ESI (e.g. a PMO run in 0.1% formic acid / ACN) observes [M + zH]^z+.
+# The ONLY difference in every m/z calculation is the sign of the z*proton
+# term, so polarity is resolved once here and every forward (mass -> m/z) and
+# inverse (m/z -> neutral mass) conversion in the package goes through
+# .ion_mz()/.ion_neutral(). The adduct shifts above are a cation swapped for
+# one H and are polarity-independent (they shift the neutral mass before the
+# m/z step). The per-run mode is read from an option the app sets from the
+# library-generation UI; unset, it defaults to negative, so existing behavior
+# and every current test are unchanged.
+.ion_mode <- function() {
+  m <- tolower(as.character(getOption("oligomet.ion_mode", "negative")))
+  if (m %in% c("positive", "pos", "+")) "positive" else "negative"
+}
+.charge_sign <- function(mode = .ion_mode()) if (identical(mode, "positive")) 1 else -1
+# Forward: neutral mass (optionally pre-shifted by an adduct) -> observed m/z.
+.ion_mz <- function(mass, z, h_offset = 0, mode = .ion_mode())
+  (mass + h_offset + .charge_sign(mode) * z * .PROTON) / z
+# Inverse: observed m/z -> neutral mass (subtract any adduct shift separately).
+.ion_neutral <- function(mz, z, h_offset = 0, mode = .ion_mode())
+  mz * z - .charge_sign(mode) * z * .PROTON - h_offset
+
 ## ---- Metabolite mass info --------------------------------------------------
 #' Compute a metabolite's mass and molecular formula
 #'
@@ -70,7 +93,7 @@ metabolite_mass_info <- function(met, dict = STANDARD_DICT) {
 #' @export
 charge_envelope <- function(mono_mass, z_range = 3:12, h_offset = 0) {
   z <- z_range[z_range >= 1]
-  mz <- (mono_mass + h_offset - z * .PROTON) / z
+  mz <- .ion_mz(mono_mass, z, h_offset)
   data.frame(z = z, mz = mz, stringsAsFactors = FALSE)
 }
 
@@ -377,7 +400,7 @@ isotope_mz_cluster <- function(formula, z, n_top = 8, h_offset = 0,
   rest <- head(rest[order(-rest$abundance), , drop = FALSE], n_top - 1)
   sel <- rbind(mono, rest)
   sel <- sel[order(sel$mass), ]
-  sel$mz <- (sel$mass + h_offset - z * .PROTON) / z
+  sel$mz <- .ion_mz(sel$mass, z, h_offset)
   sel$iso <- seq_len(nrow(sel)) - 1
   sel[, c("iso", "mz", "abundance", "mass")]
 }
@@ -695,7 +718,7 @@ compute_envelope <- function(met, z_range = 3:12, n_iso = 8,
       rows[[length(rows) + 1]] <- data.frame(
         met_id = met$id, met_name = met$name, k_oxid = k,
         z = z, iso = seq_len(n_pk) - 1,
-        mz = (sel$mass + h_offset - z * .PROTON) / z,
+        mz = .ion_mz(sel$mass, z, h_offset),
         abundance = sel$abundance,
         mono_mass = k_mono,
         formula = k_formula,

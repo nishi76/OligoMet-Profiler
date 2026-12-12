@@ -126,7 +126,7 @@ build_xic_targets <- function(mets, ms1_matches, dict = STANDARD_DICT, z_range =
     if (nrow(cl) == 0) return(NULL)
     shift <- if (identical(adduct, "H")) 0 else adduct_shift(adduct)
     grid <- expand.grid(i = seq_len(nrow(cl)), z = z_range)
-    mz <- (cl$mass[grid$i] + shift + h_offset - grid$z * .PROTON) / grid$z
+    mz <- .ion_mz(cl$mass[grid$i] + shift, grid$z, h_offset)
     out <- data.frame(
       target_id = mid, ion_id = sprintf("z%d_M+%d", grid$z, cl$cluster[grid$i]),
       met_id = mid, met_name = met$name, kind = met$kind, k_oxid = k, adduct = adduct,

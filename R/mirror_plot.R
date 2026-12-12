@@ -292,7 +292,7 @@ plot_mirror_spectrum <- function(spec, title = NULL,
     mass <- ps_oxid_mass(info$mono_mass, row$k_oxid)
     ad_shift <- if (identical(row$adduct, "H")) 0 else adduct_shift(row$adduct)
     theo_mass <- mass + ad_shift
-    precursor_mz <- (theo_mass + h_offset - row$z * .PROTON) / row$z
+    precursor_mz <- .ion_mz(theo_mass, row$z, h_offset)
 
     out[[key]] <- list(row = row, met = met, best_spec = best_spec,
                         info = info, precursor_mz = precursor_mz)
