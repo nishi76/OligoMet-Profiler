@@ -38,7 +38,7 @@ plot_charge_envelope <- function(met, dict = STANDARD_DICT, z_range = 3:12,
   ggplot2::ggplot(df, ggplot2::aes(x = z, y = mz, color = k_oxid)) +
     ggplot2::geom_line(linewidth = 0.8) +
     ggplot2::geom_point(size = 2) +
-    ggplot2::scale_color_manual(values = okabe_ito(kmax + 1)) +
+    ggplot2::scale_color_manual(values = cat_palette(kmax + 1)) +
     ggplot2::labs(x = "Charge State (z)", y = "m/z",
                   color = "PS→PO\nOxidation") +
     theme_oligomet() +

@@ -35,6 +35,8 @@ DEFAULT_PIPELINE_PARAMS <- list(
   acq_mode       = "negative", # ESI polarity for every m/z: "negative" ([M-zH]^z-,
                           # the default for ion-pairing oligo LC-MS) or "positive"
                           # ([M+zH]^z+, e.g. a PMO in 0.1% formic acid / ACN)
+  fig_palette    = "okabe_ito", # categorical colour palette for every figure
+                          # (one of oligomet_palettes(); Okabe-Ito default)
   z_min          = 4,     # charge envelope: min charge state (auto-scaled from
                           # the parent mass at library build; see suggest_z_range)
   z_max          = 12,    # charge envelope: max charge state (auto-scaled)

@@ -28,6 +28,40 @@ okabe_ito <- function(n) {
   grDevices::colorRampPalette(OKABE_ITO)(n)
 }
 
+# Categorical palettes a user can pick for every figure. Okabe-Ito is the
+# default; the rest come from grDevices::hcl.colors(), which is base R and
+# interpolates for more categories than a palette holds. All are reasonable
+# choices for grouped series; Okabe-Ito and Viridis are colourblind-safe.
+.CATEGORICAL_PALETTES <- c("okabe_ito", "viridis", "Set2", "Dark2", "Tableau 10")
+
+#' Names of the categorical figure palettes a user can choose from
+#' @return A character vector of palette names (the first is the default).
+#' @export
+oligomet_palettes <- function() .CATEGORICAL_PALETTES
+
+# The active palette for this session, from the option the app sets from the
+# figure-palette selector; unknown/unset falls back to Okabe-Ito.
+.active_palette <- function() {
+  p <- as.character(getOption("oligomet.palette", "okabe_ito"))
+  if (length(p) == 1L && p %in% .CATEGORICAL_PALETTES) p else "okabe_ito"
+}
+
+#' First `n` colours of the active categorical palette
+#'
+#' Every plot draws its grouped/categorical colours from here, so a user's
+#' palette choice (see [oligomet_palettes()]) applies across the app, the
+#' report and exports. Defaults to Okabe-Ito, so unset behaviour is unchanged.
+#'
+#' @param n Number of colours.
+#' @return A character vector of hex colours of length `max(1, n)`.
+#' @export
+cat_palette <- function(n) {
+  n <- max(1L, as.integer(n))
+  p <- .active_palette()
+  if (identical(p, "okabe_ito")) return(okabe_ito(n))
+  grDevices::hcl.colors(max(n, 2L), palette = p)[seq_len(n)]
+}
+
 # Canonical metabolite-class -> Okabe-Ito colour, so a given kind reads the
 # same colour in every figure (library, degradation, report). The phosphate-
 # terminus endo variants share their family's hue.
@@ -46,13 +80,20 @@ KIND_COLORS <- c(parent = "#000000", exo_3p = "#0072B2", exo_5p = "#E69F00",
 #' @export
 kind_colors <- function(kinds) {
   kinds <- unique(as.character(kinds))
-  out <- unname(KIND_COLORS[kinds])
-  miss <- which(is.na(out))
-  if (length(miss) > 0) {
-    used <- setdiff(OKABE_ITO, out[!is.na(out)])
-    fill <- if (length(used) >= length(miss)) used[seq_along(miss)] else okabe_ito(length(miss))
-    out[miss] <- fill[seq_along(miss)]
+  if (identical(.active_palette(), "okabe_ito")) {
+    out <- unname(KIND_COLORS[kinds])
+    miss <- which(is.na(out))
+    if (length(miss) > 0) {
+      used <- setdiff(OKABE_ITO, out[!is.na(out)])
+      fill <- if (length(used) >= length(miss)) used[seq_along(miss)] else okabe_ito(length(miss))
+      out[miss] <- fill[seq_along(miss)]
+    }
+    return(stats::setNames(out, kinds))
   }
+  # Non-default palette: assign its colours to the kinds in order, keeping the
+  # parent black so it stays the visual anchor across figures.
+  out <- cat_palette(length(kinds))
+  out[kinds == "parent"] <- "#000000"
   stats::setNames(out, kinds)
 }
 

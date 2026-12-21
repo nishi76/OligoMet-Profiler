@@ -446,7 +446,7 @@ plot_group_boxplot <- function(abundance_long, met_id) {
   ggplot2::ggplot(sub, ggplot2::aes(x = .data$group, y = .data$intensity, fill = .data$group)) +
     ggplot2::geom_boxplot(alpha = 0.6, outlier.shape = NA) +
     ggplot2::geom_jitter(width = 0.15, size = 2, color = "#333333") +
-    ggplot2::scale_fill_manual(values = okabe_ito(length(unique(sub$group))), guide = "none") +
+    ggplot2::scale_fill_manual(values = cat_palette(length(unique(sub$group))), guide = "none") +
     ggplot2::labs(x = NULL, y = "Intensity",
                   title = if (nrow(sub) > 0) sub$met_name[1] else met_id) +
     theme_oligomet()
@@ -549,7 +549,7 @@ plot_multi_trend <- function(trend_summary, normalize = TRUE, reference_timepoin
     ggplot2::geom_point(size = 2) +
     ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$mean_value - .data$sem, ymax = .data$mean_value + .data$sem),
                             width = 0, na.rm = TRUE) +
-    ggplot2::scale_color_manual(values = okabe_ito(n_met), name = NULL) +
+    ggplot2::scale_color_manual(values = cat_palette(n_met), name = NULL) +
     ggplot2::labs(x = "Timepoint", y = y_lab, title = "Multi-metabolite time course") +
     theme_oligomet()
 }

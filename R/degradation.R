@@ -360,13 +360,13 @@ plot_degradation_by_condition <- function(degradation) {
   per$lo <- per$mean_pct_degradation - ifelse(is.na(per$sd_pct_degradation), 0, per$sd_pct_degradation)
   per$hi <- per$mean_pct_degradation + ifelse(is.na(per$sd_pct_degradation), 0, per$sd_pct_degradation)
   groups <- sort(unique(per$group))
-  cols <- stats::setNames(okabe_ito(length(groups)), groups)
+  cols <- stats::setNames(cat_palette(length(groups)), groups)
   theme <- theme_oligomet()
   facet <- if (has_m) ggplot2::facet_wrap(~ matrix, nrow = 1) else NULL
 
   # Matrix-only design: one bar per matrix.
   if (bc$design == "matrix") {
-    mcols <- stats::setNames(okabe_ito(nrow(per)), per$matrix)
+    mcols <- stats::setNames(cat_palette(nrow(per)), per$matrix)
     return(ggplot2::ggplot(per, ggplot2::aes(x = .data$matrix, y = .data$mean_pct_degradation, fill = .data$matrix)) +
       ggplot2::geom_col(width = 0.6, alpha = 0.85) +
       ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$lo, ymax = .data$hi), width = 0.2) +
@@ -523,7 +523,7 @@ plot_degradation_vs_reference <- function(deg_ref) {
                            width = 0, linewidth = 0.6, na.rm = TRUE) +
     ggplot2::geom_line(linewidth = 0.8) +
     ggplot2::geom_point(size = 2.5) +
-    ggplot2::scale_color_manual(values = okabe_ito(n_grp), name = NULL) +
+    ggplot2::scale_color_manual(values = cat_palette(n_grp), name = NULL) +
     ggplot2::labs(x = "Timepoint", y = "% parent remaining",
                   title = "Parent remaining relative to reference timepoint",
                   subtitle = paste0("Reference timepoint: ",
@@ -664,7 +664,7 @@ plot_parent_relative_timecourse <- function(pr, max_species = 8) {
   d <- pr[pr$met_id %in% keep_ids, , drop = FALSE]
   d$label <- ifelse(d$kind == "parent", "Parent", d$met_name)
   sp <- unique(d$label)
-  pal <- stats::setNames(okabe_ito(length(sp)), sp)
+  pal <- stats::setNames(cat_palette(length(sp)), sp)
   if ("Parent" %in% sp) pal[["Parent"]] <- "#000000"
   ref <- unique(d$reference_timepoint)
   ggplot2::ggplot(d, ggplot2::aes(x = .data$timepoint, y = .data$pct_of_initial_parent,

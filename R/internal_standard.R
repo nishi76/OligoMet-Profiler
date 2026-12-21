@@ -315,7 +315,7 @@ plot_is_response <- function(summary) {
                         color = "#B7B2A7") +
     ggplot2::geom_point(ggplot2::aes(color = .data$sample_type, shape = .data$flagged), size = 2.8) +
     ggplot2::scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 4), guide = "none") +
-    ggplot2::scale_color_manual(values = stats::setNames(okabe_ito(length(types)), types), name = NULL) +
+    ggplot2::scale_color_manual(values = stats::setNames(cat_palette(length(types)), types), name = NULL) +
     ggplot2::labs(x = "Injection order (sample table order)", y = "IS response (% of reference mean)",
                   title = "Internal standard response",
                   subtitle = sprintf("Reference: mean of standards/QCs. Window %g-%g%%; x = outside window.",

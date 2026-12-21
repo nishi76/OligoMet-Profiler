@@ -258,7 +258,7 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
   "ui_mode",
   "seq", "oligo_name", "output_prefix", "output_dir", "conj5", "conj3",
   "max_3p", "max_5p", "endo", "endo_sites", "min_frag_len", "conj_catab", "incl_scope", "incl_max",
-  "acq_mode", "z_min", "z_max", "n_iso", "max_oxid", "h_offset", "use_envipat",
+  "acq_mode", "fig_palette", "z_min", "z_max", "n_iso", "max_oxid", "h_offset", "use_envipat",
   "method_length", "ms2_z_min", "ms2_z_max", "hcd_nce",
   "ms1_target_cap", "ms2_target_cap",
   "enable_ms", "ppm_tol", "noise_mode", "min_intensity", "sn_threshold",
@@ -289,6 +289,7 @@ options(shiny.maxRequestSize = 20 * 1024^3)  # 20 GB
   incl_scope     = function(s, v) updateRadioButtons(s, "incl_scope", selected = v),
   incl_max       = function(s, v) updateNumericInput(s, "incl_max", value = v),
   acq_mode       = function(s, v) updateSelectInput(s, "acq_mode", selected = v),
+  fig_palette    = function(s, v) updateSelectInput(s, "fig_palette", selected = v),
   z_min          = function(s, v) updateNumericInput(s, "z_min", value = v),
   z_max          = function(s, v) updateNumericInput(s, "z_max", value = v),
   n_iso          = function(s, v) updateNumericInput(s, "n_iso", value = v),
@@ -765,6 +766,19 @@ ui <- fluidPage(
                           value = DEFAULT_PIPELINE_PARAMS$h_offset, step = 0.001),
               checkboxInput("use_envipat", "Use enviPat for isotopes",
                             value = DEFAULT_PIPELINE_PARAMS$use_envipat))
+          ),
+          tags$div(class = "sidebar-section",
+            tags$h5("Figures"),
+            selectInput("fig_palette",
+                        label = .with_info("Colour palette",
+                          "Categorical colour palette for every figure (charge envelope, ",
+                          "degradation, time courses, the report, exports). Okabe-Ito and ",
+                          "Viridis are colourblind-safe. Continuous heatmaps stay on Viridis."),
+                        choices = c("Okabe-Ito (colourblind-safe)" = "okabe_ito",
+                                    "Viridis (colourblind-safe)" = "viridis",
+                                    "Set2" = "Set2", "Dark2" = "Dark2",
+                                    "Tableau 10" = "Tableau 10"),
+                        selected = DEFAULT_PIPELINE_PARAMS$fig_palette)
           ),
           tags$details(class = "adv-panel",
             tags$summary("Orbitrap Acquisition Method"),
@@ -2867,6 +2881,15 @@ server <- function(input, output, session) {
     .pmo_was(is_p)
   }, ignoreInit = TRUE)
 
+  # Figure colour palette. Set the option live so any plot rendered afterward
+  # (Studio, degradation, time courses) uses the chosen palette without a full
+  # re-run; the library run and batch run below also set it for deterministic
+  # report/export colours. The mass engine's figure functions read it through
+  # cat_palette()/kind_colors() (see R/palettes.R); unset defaults to Okabe-Ito.
+  observeEvent(input$fig_palette, {
+    options(oligomet.palette = input$fig_palette %||% "okabe_ito")
+  }, ignoreInit = FALSE)
+
   # Folder picker for "Save to folder", via shinyFiles. Deliberately not
   # using tcltk::tk_choose.dir()/utils::choose.dir() here: those open a
   # blocking native OS dialog, and Shiny runs on a single R thread -- if
@@ -3300,6 +3323,7 @@ server <- function(input, output, session) {
     # whole library and any MS matching downstream use the selected mode; the
     # mass engine reads getOption("oligomet.ion_mode") (default negative).
     options(oligomet.ion_mode = input$acq_mode %||% "negative")
+    options(oligomet.palette = input$fig_palette %||% "okabe_ito")
 
     # Validate inputs
     seq_str <- trimws(input$seq)
@@ -3970,6 +3994,7 @@ server <- function(input, output, session) {
     # Match the library's ESI polarity for batch MS matching (see the
     # single-file run above); the mass engine reads this option.
     options(oligomet.ion_mode = input$acq_mode %||% "negative")
+    options(oligomet.palette = input$fig_palette %||% "okabe_ito")
 
     tryCatch({
 
