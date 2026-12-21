@@ -116,9 +116,10 @@
     openai = Sys.getenv("OPENAI_API_KEY", ""),
     stop("Unknown backend: ", backend))
   if (!nzchar(key)) {
-    stop("No API key set for backend '", backend, "'. Set ",
+    stop("No API key for backend '", backend, "'. Enter one in the assistant ",
+        "panel's \"Session API key\" field (used only for your session), or set ",
         switch(backend, anthropic = "ANTHROPIC_API_KEY", openai = "OPENAI_API_KEY"),
-        " in the environment (never type it into the app UI).")
+        " in the deployment environment.")
   }
   key
 }

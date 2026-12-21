@@ -1869,9 +1869,19 @@ ui <- fluidPage(
                          choices = c("Anthropic Claude" = "anthropic", "OpenAI" = "openai"),
                          inline = TRUE),
             textOutput("agent_key_status"),
+            passwordInput("agent_session_key",
+                          label = "Session API key (optional)",
+                          placeholder = "sk-... for the selected backend"),
+            fluidRow(
+              column(6, actionButton("agent_key_clear", "Clear key",
+                                     class = "btn-outline-secondary btn-sm w-100"))
+            ),
             tags$p(style = "font-size: 11px; color: var(--muted); margin-top: 6px;",
-                   "API keys are read from the ANTHROPIC_API_KEY / OPENAI_API_KEY ",
-                   "environment variables -- never typed into this page.")
+                   tags$strong("This key is good for the current session only and is never stored anywhere."),
+                   " It is held in memory on the server for your session, never written to ",
+                   "disk, logs, or any file, and is discarded the moment you clear the field ",
+                   "or close the browser. If left blank, the app uses the server's ",
+                   "ANTHROPIC_API_KEY / OPENAI_API_KEY (when the deployment has one set).")
           ),
           tags$div(class = "sidebar-section",
             tags$h5("What it can see"),
@@ -5097,10 +5107,21 @@ server <- function(input, output, session) {
   # blanket.md -- Track A; the MCP server (Track B) shares the same tool
   # registry from a separate process, see inst/mcp_server/.
   output$agent_key_status <- renderText({
+    sess <- nzchar(input$agent_session_key %||% "")
     a <- nzchar(Sys.getenv("ANTHROPIC_API_KEY", ""))
     o <- nzchar(Sys.getenv("OPENAI_API_KEY", ""))
-    paste0("Anthropic key: ", if (a) "configured" else "not set",
-          "  |  OpenAI key: ", if (o) "configured" else "not set")
+    env_line <- paste0("Server key -- Anthropic: ", if (a) "configured" else "not set",
+                       "  |  OpenAI: ", if (o) "configured" else "not set")
+    if (sess) paste0("Session key: set (overrides the server key this session)  |  ", env_line)
+    else env_line
+  })
+
+  # A key the user types stays only in this server session's memory; blanking
+  # the field drops it, and closing the browser ends it. It is never written
+  # to disk or logs here, and agent_core.R passes it to curl via a -K config
+  # file (not the command line) so it does not leak into the process list.
+  observeEvent(input$agent_key_clear, {
+    updateTextInput(session, "agent_session_key", value = "")
   })
 
   # Turns the canonical message list (content BLOCKS -- text/tool_use/
@@ -5179,8 +5200,12 @@ server <- function(input, output, session) {
     turn_ctx <- utils::modifyList(base_ctx, rv$agent_ctx %||% list())
     messages <- c(rv$agent_messages, list(user_turn(txt)))
 
+    # A session key entered in the panel takes precedence; NULL falls back to
+    # the server environment variable inside run_agent_turn().
+    sess_key <- input$agent_session_key %||% ""
     result <- tryCatch(
-      run_agent_turn(messages, ctx = turn_ctx, backend = input$agent_backend %||% "anthropic"),
+      run_agent_turn(messages, ctx = turn_ctx, backend = input$agent_backend %||% "anthropic",
+                     api_key = if (nzchar(sess_key)) sess_key else NULL),
       error = function(e) list(
         messages = c(messages, list(list(role = "assistant",
                                          content = list(list(type = "text",
