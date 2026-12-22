@@ -284,6 +284,13 @@ SUGAR_FORMULAS <- list(
   # still common in probes and in aptamers.
   allyl = list(formula = c(C=8,H=14,O=5),         name = "2'-O-allylribose"),
   AP    = list(formula = c(C=8,H=17,N=1,O=5),     name = "2'-O-aminopropylribose", verify = TRUE),
+  # 2'-O-alkyl homologues of 2'-O-methyl (C6H12O5): each added CH2 is +14.0157
+  # Da. 2'-O-ethyl and 2'-O-propyl are the common larger 2'-O-alkyl members.
+  OEt   = list(formula = c(C=7,H=14,O=5),         name = "2'-O-ethylribose"),
+  OPr   = list(formula = c(C=8,H=16,O=5),         name = "2'-O-propylribose"),
+  # 2'-O-(2-aminoethyl): the aminoethyl analogue of MOE, used in 2'-O-AE
+  # gapmers and as a conjugation handle. -O-CH2CH2NH2 on ribose.
+  AE    = list(formula = c(C=7,H=15,N=1,O=5),     name = "2'-O-(2-aminoethyl)ribose", verify = TRUE),
 
   # FANA: 2'-deoxy-2'-fluoro-ARABINOnucleic acid. Same atoms as 2'-F
   # ribo ('f'), opposite 2' stereochemistry -- so it is exactly isobaric

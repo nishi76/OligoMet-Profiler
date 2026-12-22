@@ -881,7 +881,8 @@ ui <- fluidPage(
                                   "Oxidation (+O)" = "oxidation",
                                   "Deamination" = "deamination",
                                   "2',3'-cyclic phosphate" = "cyclic_phosphate",
-                                  "Phosphorodiamidate hydrolysis (PMO)" = "pd_hydrolysis"),
+                                  "Phosphorodiamidate hydrolysis (PMO)" = "pd_hydrolysis",
+                                  "NMA amide hydrolysis" = "nma_hydrolysis"),
                       selected = "none", width = "100%"))
                   ),
                   tags$p(style = "font-size: 12px; color: var(--muted);",
@@ -1036,7 +1037,8 @@ ui <- fluidPage(
                                            "Oxidation (+O): +15.9949 Da" = "oxidation",
                                            "Deamination: +0.9840 Da" = "deamination",
                                            "2',3'-cyclic phosphate: −18.0106 Da" = "cyclic_phosphate",
-                                           "Phosphorodiamidate hydrolysis (PMO, NMe2→OH): −27.047 Da" = "pd_hydrolysis"),
+                                           "Phosphorodiamidate hydrolysis (PMO, NMe2→OH): −27.047 Da" = "pd_hydrolysis",
+                                           "NMA amide hydrolysis (amide→acid): −13.032 Da" = "nma_hydrolysis"),
                                selected = DEFAULT_PIPELINE_PARAMS$mods),
             tags$div(style = "margin:-4px 0 6px;",
                      actionLink("mods_all", "Select all", style = "font-size:11px;"),
@@ -2604,7 +2606,7 @@ server <- function(input, output, session) {
 
   # Variable-modification search: one-click select-all / clear, the way a PTM
   # search lets you turn on every candidate modification at once.
-  .ALL_MODS <- c("depurination", "oxidation", "deamination", "cyclic_phosphate", "pd_hydrolysis")
+  .ALL_MODS <- c("depurination", "oxidation", "deamination", "cyclic_phosphate", "pd_hydrolysis", "nma_hydrolysis")
   observeEvent(input$mods_all, updateCheckboxGroupInput(session, "mods", selected = .ALL_MODS))
   observeEvent(input$mods_none, updateCheckboxGroupInput(session, "mods", selected = character(0)))
 

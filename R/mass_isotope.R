@@ -577,7 +577,7 @@ cyclic_phosphate_variant <- function(met, dict = STANDARD_DICT) {
 # Recognized tokens: "depurination", "oxidation", "deamination",
 # "cyclic_phosphate" (or "all" for every applicable class).
 .MOD_CLASSES <- c("depurination", "oxidation", "deamination", "cyclic_phosphate",
-                  "pd_hydrolysis")
+                  "pd_hydrolysis", "nma_hydrolysis")
 
 # Phosphorodiamidate -> phosphoramidate hydrolysis (PMO only). Acid/lysosomal
 # hydrolysis of one phosphorodiamidate linkage's P-N(CH3)2 bond swaps the
@@ -586,6 +586,13 @@ cyclic_phosphate_variant <- function(met, dict = STANDARD_DICT) {
 # Net formula change per event = HPO3 - pd = C-2 H-5 N-1 O+1, i.e. -27.0473 Da.
 # Applies only to a metabolite that actually carries a 'pd' linkage.
 .PD_HYDROLYSIS_SHIFT <- c(C = -2, H = -5, N = -1, O = 1)
+
+# 2'-O-NMA amide hydrolysis: the 2'-O-[2-(methylamino)-2-oxoethyl] side chain's
+# N-methyl amide (-C(=O)-NH-CH3) hydrolyses to the carboxylic acid
+# (-C(=O)-OH), releasing methylamine. Net -NHCH3 +OH = -C -3H -N +O, i.e.
+# -13.0316 Da. Fires only when a 2'-O-NMA sugar is present; MS1-unlocalised
+# (one amide hydrolysed, site NA), the same convention as pd_hydrolysis.
+.NMA_HYDROLYSIS_SHIFT <- c(C = -1, H = -3, N = -1, O = 1)
 
 #' Enumerate a metabolite's modification mass-variants for the search grid
 #'
@@ -652,6 +659,12 @@ metabolite_mod_variants <- function(met, info = metabolite_mass_info(met, dict),
     # One phosphorodiamidate linkage hydrolysed (NMe2 -> OH); MS1 cannot say
     # which, so one collapsed mass at mod_site = NA.
     add_raw("pd_hydrolysis", NA_integer_, add_formulas(fv0, .PD_HYDROLYSIS_SHIFT))
+  }
+  if ("nma_hydrolysis" %in% mods &&
+      !is.null(met$sugars) && any(met$sugars == "NMA", na.rm = TRUE)) {
+    # One 2'-O-NMA amide hydrolysed (amide -> acid, -methylamine); MS1 cannot
+    # say which NMA position, so one collapsed mass at mod_site = NA.
+    add_raw("nma_hydrolysis", NA_integer_, add_formulas(fv0, .NMA_HYDROLYSIS_SHIFT))
   }
 
   if (length(raw) > 0) {
