@@ -228,7 +228,14 @@ BASE_FORMULAS <- list(
   m5U = list(formula = c(C=5,H=6,N=2,O=2),        name = "5-methyluracil (thymine base)"),
   psi = list(formula = c(C=4,H=4,N=2,O=2),        name = "pseudouracil (pseudoU base)"),
   D   = list(formula = c(C=5,H=6,N=6),            name = "2,6-diaminopurine"),
-  I   = list(formula = c(C=5,H=4,N=4,O=1),        name = "hypoxanthine (inosine base)")
+  I   = list(formula = c(C=5,H=4,N=4,O=1),        name = "hypoxanthine (inosine base)"),
+  # Further common modified/epitranscriptomic bases. Masses are exact relative
+  # to the parent base: +CH2 for a methyl (m6A, m1psi), one O->S for a thio
+  # (s2U), +O for an oxidative lesion (8-oxoG).
+  m6A = list(formula = c(C=6,H=7,N=5),            name = "N6-methyladenine (m6A)"),
+  m1psi = list(formula = c(C=5,H=6,N=2,O=2),      name = "N1-methylpseudouridine (m1psi; isobaric with thymine)"),
+  s2U = list(formula = c(C=4,H=4,N=2,O=1,S=1),    name = "2-thiouridine (s2U)"),
+  oxoG = list(formula = c(C=5,H=5,N=5,O=2),       name = "8-oxoguanine (oxidative lesion)")
 )
 
 # Sugars (free sugar moiety). 'e' and 'MOE' are the same 2'-MOE sugar --
@@ -336,6 +343,10 @@ LINKAGE_FORMULAS <- list(
   p  = list(formula = c(H=1,P=1,O=3),             name = "phosphodiester (PO) -- BioPharma Finder notation"),
   s  = list(formula = c(H=1,P=1,S=1,O=2),         name = "phosphorothioate (PS) -- also BioPharma Finder notation"),
   u  = list(formula = c(H=1,P=1,S=1,O=2),         name = "phosphorothioate (PS, stereochemistry variant)"),
+  # Phosphorodithioate (PS2): both non-bridging oxygens replaced by sulfur, so
+  # +2 S -2 O vs phosphodiester (+31.9543 Da vs PO, +15.9772 vs PS). Fully
+  # achiral and strongly nuclease-resistant.
+  s2 = list(formula = c(H=1,P=1,S=2,O=1),         name = "phosphorodithioate (PS2)"),
   mp = list(formula = c(C=1,H=3,P=1,O=2),         name = "methylphosphonate", verify = TRUE),
 
   # --- Next-generation backbone chemistries ---
